@@ -1,9 +1,9 @@
-# Taster – Firmware (v0.24.5)
+# Taster – Firmware (v0.24.7)
 
 Firmware für den Seeed XIAO ESP32-S3 (PlatformIO, Arduino-Framework). Der Taster misst den Zeitpunkt eines Tastendrucks
 auf die Mikrosekunde, schickt ihn per WLAN an den Pi (Repository `Stoppuhr`) und zeigt je nach Rolle Start, Bahn oder die Zuordnung an.
 Kurze Antworten ohne erkannte Rolle werden eine Sekunde lang abgefangen, damit das Display nicht kurz auf die Buchstabenansicht springt.
-Der Starter hält seine Anzeigeabfrage kurz offen und erhält Änderungen der gestoppten Bahnen sofort; ohne Unterstützung am Pi oder bei Verbindungsfehlern greift die normale Abfrage. Die Laufzeitmessung bleibt davon unberührt.
+Alle Rollen halten ihre Anzeigeabfrage kurz offen und erhalten Laufstatusänderungen sofort; ohne Unterstützung am Pi oder bei Verbindungsfehlern greift die normale Abfrage. Die Laufzeitmessung bleibt davon unberührt.
 
 Versionsverlauf: [CHANGELOG.md](CHANGELOG.md).
 
@@ -129,17 +129,15 @@ Bahnstopp) und das Sekunden-Piepen beim gehaltenen Starter bleiben erhalten.
 
 Ab v0.20.0 umfasst die Netzwerk-Warteschlange 128 Ereignisse. Ist sie voll,
 bleiben die alten Ereignisse erhalten; neue werden abgelehnt. Der Taster zeigt dauerhaft eine rote
-Warnung, zeigt die Anzahl der noch gespeicherten Ereignisse und piept wiederholt. Ein vom Pi mit HTTP 4xx abgelehnter Druck bleibt ebenfalls zur erneuten
-Zustellung in der Warteschlange; er kann die nachfolgenden Drücke blockieren. Ab v0.22.0
+Warnung, zeigt die Anzahl der noch gespeicherten Ereignisse und piept wiederholt. Ein vom Pi mit HTTP 4xx abgelehnter Druck bleibt ab v0.24.7 zur Prüfung in der Warteschlange, wird nicht automatisch erneut gesendet und blockiert die Zustellung nachfolgender Drücke nicht. Ab v0.22.0
 wird die Ablehnung nur noch im Pi-Dashboard ab v0.44.0 angezeigt, nicht auf dem Taster: Sie wird bei der nächsten
 erfolgreichen Vitalmeldung übertragen und nach dem Neustart des Tasters bei der nächsten Vitalmeldung zurückgesetzt. Bei einem
-offline geschalteten Taster kann die Meldung fehlen oder veraltet sein. Nach einer späteren Annahme wird
-der Druck aus der Warteschlange entfernt, aber die Meldung bleibt zur Prüfung erhalten; eine Annahme
-bedeutet nicht zwangsläufig eine gewertete Zeit.
-Ausgenommen sind Abbruchanfragen und die bisherige HTTP-409-Duplikatbehandlung. Bei einer Warnung den
-Wettkampf unterbrechen und alle Zeiten prüfen. Die Überlaufwarnung bleibt bis zum Neustart; vorher muss die
-Warteschlange geleert bzw. der Vorfall geklärt sein. Der Puffer und die Warnung liegen nur im RAM und
-gehen bei Neustart oder Stromverlust verloren. Ein voller temporärer Zieleinlaufpuffer löst ebenfalls
+offline geschalteten Taster kann die Meldung fehlen oder veraltet sein. Die abgelehnten Ereignisse belegen weiter Plätze
+im begrenzten RAM-Puffer; bei häufigen Ablehnungen kann dieser voll werden. Abbruchanfragen und HTTP-409-Duplikate sind
+ausgenommen; ein Duplikat gilt als bereits zugestellt. Eine angenommene Zeit bedeutet nicht zwangsläufig eine gewertete Zeit.
+Bei einer Warnung den Wettkampf unterbrechen und alle Zeiten prüfen. Abgelehnte Einträge bleiben bis zum Neustart im RAM
+und gehen beim Neustart oder Stromverlust verloren; Zeiten daher vorher sichern bzw. klären. Der Queue-Überlauf bleibt
+ebenfalls bis zum Neustart bestehen. Ein voller temporärer Zieleinlaufpuffer löst ebenfalls
 eine Verlustwarnung aus.
 Auch ein Überlauf des Interrupt-Eingangspuffers wird angezeigt. Ein noch nicht synchronisierter
 Zeitstempel wird vor dem ersten Sendeversuch festgehalten und bei Wiederholungen nicht neu berechnet.

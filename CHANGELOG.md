@@ -16,6 +16,8 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.24.7 | 2026-11-30 | 0.45.7 | HTTP-4xx-abgelehnte Trigger bleiben zur Prüfung gepuffert, blockieren aber nicht mehr die Zustellung späterer Tastendrücke. |
+| v0.24.6 | 2026-11-30 | 0.45.7 | Alle Tasteranzeigen nutzen HTTP-Long-Polling für sofortige Laufstatus-Updates statt bis zu zwei Sekunden auf die nächste Abfrage zu warten. |
 | v0.24.5 | 2026-11-30 | 0.45.2 | Info-Taster: die unteren Hinweise „Kurz: weiter“ und „Kurz: Status“ entfernt. |
 | v0.24.4 | 2026-11-30 | 0.45.2 | Info-Taster: untere Statusleiste behält bei Messwertänderungen die zum Bildschirm passende Farbe; behebt kurzes hellblaues Aufblitzen. |
 | v0.24.3 | 2026-11-30 | 0.45.2 | Info-Taster: laufende Zeitanzeige flüssiger aktualisiert, indem nur das Zeitfeld häufiger neu gezeichnet wird. |

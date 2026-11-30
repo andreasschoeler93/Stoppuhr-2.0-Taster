@@ -24,7 +24,10 @@ struct Event {
   int64_t pressUs;
   bool abortRun;
   int64_t epochMs;  // Zeit des Drucks, beim Druck festgehalten (0 = Uhr war noch nicht synchron)
+  bool rejected;
 };
+
+enum class DeliveryResult { SENT, RETRY, REJECTED };
 
 Event queue[cfg::Net::QUEUE_MAX];
 size_t qHead = 0;
@@ -238,21 +241,55 @@ void forgetIp(int code) {
 bool peek(Event& e) {
   bool ok = false;
   portENTER_CRITICAL(&qMux);
-  if (qCount) {
-    e = queue[qHead];
-    ok = true;
+  for (size_t i = 0; i < qCount; i++) {
+    const Event& candidate = queue[(qHead + i) % cfg::Net::QUEUE_MAX];
+    if (!candidate.rejected) {
+      e = candidate;
+      ok = true;
+      break;
+    }
   }
   portEXIT_CRITICAL(&qMux);
   return ok;
 }
 
-// Entfernt den Kopf nur, wenn es noch das gesendete Event ist.
-void popIfHead(uint32_t id) {
+bool markRejected(uint32_t id) {
+  bool newlyRejected = false;
   portENTER_CRITICAL(&qMux);
-  if (qCount && queue[qHead].id == id) {
-    qHead = (qHead + 1) % cfg::Net::QUEUE_MAX;
-    qCount--;
-    rejectedTrigger = false;
+  for (size_t i = 0; i < qCount; i++) {
+    Event& candidate = queue[(qHead + i) % cfg::Net::QUEUE_MAX];
+    if (candidate.id == id) {
+      if (!candidate.rejected) {
+        newlyRejected = true;
+        candidate.rejected = true;
+        rejectedTrigger = true;
+        rejectionSeen = true;
+      }
+      break;
+    }
+  }
+  portEXIT_CRITICAL(&qMux);
+  return newlyRejected;
+}
+
+void removeById(uint32_t id) {
+  portENTER_CRITICAL(&qMux);
+  for (size_t i = 0; i < qCount; i++) {
+    if (queue[(qHead + i) % cfg::Net::QUEUE_MAX].id == id) {
+      for (size_t j = i; j + 1 < qCount; j++) {
+        queue[(qHead + j) % cfg::Net::QUEUE_MAX] =
+            queue[(qHead + j + 1) % cfg::Net::QUEUE_MAX];
+      }
+      qCount--;
+      rejectedTrigger = false;
+      for (size_t j = 0; j < qCount; j++) {
+        if (queue[(qHead + j) % cfg::Net::QUEUE_MAX].rejected) {
+          rejectedTrigger = true;
+          break;
+        }
+      }
+      break;
+    }
   }
   portEXIT_CRITICAL(&qMux);
 }
@@ -470,12 +507,10 @@ uint8_t pollDisplay() {
     return RoleInfo::NONE;
   }
   char since[sizeof(displaySeq)];
-  uint8_t knownRole;
   portENTER_CRITICAL(&roleMux);
-  knownRole = roleState.role;
   strlcpy(since, displaySeq, sizeof(since));
   portEXIT_CRITICAL(&roleMux);
-  const bool longPoll = knownRole == RoleInfo::STARTER && since[0] != '\0';
+  const bool longPoll = since[0] != '\0';
   HTTPClient http;
   http.setConnectTimeout(cfg::Net::HTTP_TIMEOUT_MS);
   http.setTimeout(longPoll ? cfg::Net::DISPLAY_LONG_POLL_HTTP_TIMEOUT_MS
@@ -688,9 +723,9 @@ uint8_t pollDisplay() {
   return r.role;
 }
 
-// Eine Zustellung mit Retry/Backoff. true: Event erledigt (entfernen).
-bool deliver(const Event& e) {
-  if (WiFi.status() != WL_CONNECTED) return false;
+// Eine Zustellung mit Retry/Backoff.
+DeliveryResult deliver(const Event& e) {
+  if (WiFi.status() != WL_CONNECTED) return DeliveryResult::RETRY;
   // Der beim Druck festgehaltene Zeitstempel zaehlt: faellt der Pi aus und startet mit falscher Uhr
   // neu, springt die Taster-Uhr beim naechsten Zeitabgleich und wuerde den Druck verschieben.
   int64_t ts = e.epochMs;
@@ -698,14 +733,18 @@ bool deliver(const Event& e) {
     const int64_t calculated = epochMsFor(e.pressUs);
     if (calculated != 0) {
       portENTER_CRITICAL(&qMux);
-      if (qCount && queue[qHead].id == e.id) {
-        if (queue[qHead].epochMs == 0) queue[qHead].epochMs = calculated;
-        ts = queue[qHead].epochMs;
+      for (size_t i = 0; i < qCount; i++) {
+        Event& candidate = queue[(qHead + i) % cfg::Net::QUEUE_MAX];
+        if (candidate.id == e.id) {
+          if (candidate.epochMs == 0) candidate.epochMs = calculated;
+          ts = candidate.epochMs;
+          break;
+        }
       }
       portEXIT_CRITICAL(&qMux);
     }
   }
-  if (!e.abortRun && ts == 0) return false;
+  if (!e.abortRun && ts == 0) return DeliveryResult::RETRY;
   uint32_t backoff = cfg::Net::RETRY_BACKOFF_MS;
   for (int attempt = 1; attempt <= cfg::Net::RETRY_COUNT; attempt++) {
     int code = e.abortRun ? postAbortRun(e) : postTrigger(e, ts);
@@ -716,11 +755,11 @@ bool deliver(const Event& e) {
         portEXIT_CRITICAL(&qMux);
       }
       logLine(e.id, attempt, code, "sent");
-      return true;
+      return DeliveryResult::SENT;
     }
     if (code == 409 && !e.abortRun) {  // Duplikat: Server kennt das Event bereits
       logLine(e.id, attempt, code, "sent");
-      return true;
+      return DeliveryResult::SENT;
     }
     if (code >= 400 && code < 500) {
       if (e.abortRun) {
@@ -728,15 +767,10 @@ bool deliver(const Event& e) {
         if (abortPressUs == e.pressUs) abortResult = AbortStatus::FAILED;
         portEXIT_CRITICAL(&qMux);
         logLine(e.id, attempt, code, "dropped");
-        return true;
+        return DeliveryResult::SENT;
       }
-      portENTER_CRITICAL(&qMux);
-      const bool firstRejection = !rejectedTrigger;
-      rejectedTrigger = true;
-      rejectionSeen = true;
-      portEXIT_CRITICAL(&qMux);
-      if (firstRejection) logLine(e.id, attempt, code, "rejected_retained");
-      return false;
+      if (markRejected(e.id)) logLine(e.id, attempt, code, "rejected_held");
+      return DeliveryResult::REJECTED;
     }
     if (attempt < cfg::Net::RETRY_COUNT) {
       logLine(e.id, attempt, code, "retried");
@@ -746,7 +780,7 @@ bool deliver(const Event& e) {
       logLine(e.id, attempt, code, "buffered");
     }
   }
-  return false;
+  return DeliveryResult::RETRY;
 }
 
 // Zweites WLAN (Bad) ist nur aktiv, wenn eine SSID dafuer konfiguriert ist.
@@ -819,13 +853,15 @@ void netTask(void*) {
     }
     Event e;
     if (peek(e)) {
-      // Reihenfolge bleibt erhalten: nur der Kopf wird gesendet.
-      if (deliver(e)) {
-        popIfHead(e.id);
-          pollNow = true;
+      const DeliveryResult result = deliver(e);
+      if (result == DeliveryResult::SENT) {
+        removeById(e.id);
+        pollNow = true;
+      } else if (result == DeliveryResult::REJECTED) {
+        // Abgelehnte Events bleiben zur Pruefung erhalten, blockieren aber nicht die Queue.
       } else if (!cfg::Net::ENABLE_OFFLINE_QUEUE) {
         logLine(e.id, 0, 0, "dropped");
-        popIfHead(e.id);
+        removeById(e.id);
       } else {
         vTaskDelay(pdMS_TO_TICKS(cfg::Net::FLUSH_RETRY_MS));
       }
@@ -1001,7 +1037,7 @@ void displayTask(void*) {
   uint32_t lastPollMs = 0;
   uint8_t role = RoleInfo::NONE;
   for (;;) {
-    uint32_t interval = role == RoleInfo::STARTER && displaySeq[0] && !displayPollFailed
+    uint32_t interval = displaySeq[0] && !displayPollFailed
                             ? cfg::Net::DISPLAY_LONG_POLL_RETRY_MS
                             : role != RoleInfo::NONE ? cfg::Net::DISPLAY_POLL_MS
                                                      : cfg::Net::DISPLAY_POLL_IDLE_MS;
@@ -1091,7 +1127,7 @@ bool enqueueEvent(int64_t pressUs, bool abortRun) {
     queueOverflow = true;
     overflow = true;
   } else if (cfg::Net::ENABLE_OFFLINE_QUEUE || qCount == 0) {
-    queue[(qHead + qCount) % cfg::Net::QUEUE_MAX] = {id, pressUs, abortRun, epochMs};
+    queue[(qHead + qCount) % cfg::Net::QUEUE_MAX] = {id, pressUs, abortRun, epochMs, false};
     qCount++;
     queuedOk = true;
   }
