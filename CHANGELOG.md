@@ -16,6 +16,7 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.24.1 | 2026-11-30 | 0.45.2 | Info-Taster: Status mit farbigen Bahnzuständen, Vitaldaten beider Pis und rote/gelbe Popup-Meldungen, die bis zum Langdruck-Quittieren sichtbar bleiben. |
 | v0.24.0 | 2026-11-30 | 0.45.0 | Neue Info-Rolle: bleibt im Koffer-WLAN, zeigt Status, Meldungen, Vitaldaten und Online-Zähler; kurzes Drücken wechselt die vier Seiten, 2 s Halten quittiert aktive Meldungen. |
 | v0.23.1 | 2026-11-27 | 0.44.15 | Bahntaster piepen beim Laufstart nicht mehr; der Ton des Starters bei gestoppten Bahnen bleibt erhalten. |
 | v0.23.0 | 2026-11-27 | 0.44.15 | Taster 5 s halten: laute Abschaltwarnung mit blinkendem Countdown; Loslassen bricht ab, nach 10 s schaltet der Taster ab. Während die eigene Rolle läuft, bleibt er eingeschaltet. |

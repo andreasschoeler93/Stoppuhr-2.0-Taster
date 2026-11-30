@@ -48,6 +48,7 @@ struct RoleInfo {
   enum Role : uint8_t { NONE = 0, STARTER = 1, LANE = 2, FINISH = 3, RANGE = 4, INFO = 5 };
   enum State : uint8_t { READY = 0, RUNNING = 1, STOPPED = 2, INACTIVE = 3 };
   static constexpr uint8_t INFO_ALERTS_MAX = 4;
+  static constexpr uint8_t INFO_PI_MAX = 2;
   uint8_t role = NONE;
   // Vom Taster selbst gesetzt, solange der Pi nicht erreichbar ist (lokale Uhr statt Serverdaten).
   // Beim Ziel zaehlt laneCount dann die noch nicht gesendeten Zeitnahmen.
@@ -73,12 +74,19 @@ struct RoleInfo {
   uint16_t lastAttempt = 1;
   uint8_t infoAlertCount = 0;
   uint8_t infoAlertTotal = 0;
+  uint8_t infoPiCount = 0;
   uint8_t infoDeviceCount = 0;
   uint8_t infoOnlineCount = 0;
   uint8_t infoLanesDone = 0;
   uint8_t infoLanesTotal = 0;
+  bool infoPiOnline[INFO_PI_MAX] = {};
+  uint16_t infoPiAgeS[INFO_PI_MAX] = {0xFFFF, 0xFFFF};
+  int16_t infoPiCpuTempX10[INFO_PI_MAX] = {-1, -1};
+  int16_t infoPiCpuPercent[INFO_PI_MAX] = {-1, -1};
+  int16_t infoPiMemPercent[INFO_PI_MAX] = {-1, -1};
   uint8_t infoAlertLevels[INFO_ALERTS_MAX] = {};
   char infoAlerts[INFO_ALERTS_MAX][81] = {};
+  char infoPiNames[INFO_PI_MAX][16] = {};
   uint32_t seq = 0;       // zaehlt hoch, wenn sich der Inhalt (ausser der Uhr) aendert
   char name[32] = "";
   char discipline[32] = "";
@@ -86,7 +94,7 @@ struct RoleInfo {
   // Nur Starter: Bahnen des Laufs
   struct Lane {
     uint8_t number;
-    uint8_t state;  // READY = wartet, RUNNING = laeuft, STOPPED = gestoppt
+    uint8_t state;  // READY = wartet, RUNNING = laeuft, STOPPED = gestoppt, INACTIVE = inaktiv
     int32_t ms;     // nur bei STOPPED
   };
   static constexpr uint8_t MAX_LANES = 10;

@@ -144,11 +144,10 @@ void loop() {
       if (!infoLongPressHandled &&
           heldUs >= (int64_t)cfg::Timing::INFO_ACK_LONG_PRESS_MS * 1000) {
         netlink::requestInfoAcknowledge();
-        infoPage = 1;
         infoLongPressHandled = true;
       }
       if (!stillDown) {
-        if (!infoLongPressHandled) infoPage = (infoPage + 1) % 4;
+          if (!infoLongPressHandled) infoPage = (infoPage + 1) % 2;
         infoPressPending = false;
       }
     }

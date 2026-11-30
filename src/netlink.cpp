@@ -552,10 +552,27 @@ uint8_t pollDisplay() {
   r.infoAlertCount = (uint8_t)constrain(
       jsonInt(body, "info_alert_shown", 0), 0, RoleInfo::INFO_ALERTS_MAX);
   r.infoAlertTotal = (uint8_t)constrain(jsonInt(body, "info_alert_count", 0), 0, 255);
+  r.infoPiCount = (uint8_t)constrain(jsonInt(body, "info_pi_count", 0), 0, RoleInfo::INFO_PI_MAX);
   r.infoDeviceCount = (uint8_t)constrain(jsonInt(body, "info_device_count", 0), 0, 255);
   r.infoOnlineCount = (uint8_t)constrain(jsonInt(body, "info_online_count", 0), 0, 255);
   r.infoLanesDone = (uint8_t)constrain(jsonInt(body, "info_lanes_done", 0), 0, 255);
   r.infoLanesTotal = (uint8_t)constrain(jsonInt(body, "info_lanes_total", 0), 0, 255);
+  for (uint8_t i = 0; i < RoleInfo::INFO_PI_MAX; ++i) {
+    char key[32];
+    snprintf(key, sizeof(key), "info_pi_%u_name", i + 1);
+    jsonStr(body, key, r.infoPiNames[i], sizeof(r.infoPiNames[i]));
+    snprintf(key, sizeof(key), "info_pi_%u_online", i + 1);
+    r.infoPiOnline[i] = jsonBool(body, key);
+    snprintf(key, sizeof(key), "info_pi_%u_age_s", i + 1);
+    const int32_t ageS = jsonInt(body, key, -1);
+    r.infoPiAgeS[i] = ageS < 0 ? 0xFFFF : (uint16_t)constrain(ageS, 0, 65534);
+    snprintf(key, sizeof(key), "info_pi_%u_cpu_temp_x10", i + 1);
+    r.infoPiCpuTempX10[i] = (int16_t)constrain(jsonInt(body, key, -1), -1, 32767);
+    snprintf(key, sizeof(key), "info_pi_%u_cpu_percent", i + 1);
+    r.infoPiCpuPercent[i] = (int16_t)constrain(jsonInt(body, key, -1), -1, 32767);
+    snprintf(key, sizeof(key), "info_pi_%u_mem_percent", i + 1);
+    r.infoPiMemPercent[i] = (int16_t)constrain(jsonInt(body, key, -1), -1, 32767);
+  }
   for (uint8_t i = 0; i < RoleInfo::INFO_ALERTS_MAX; ++i) {
     char key[24];
     char level[12];
@@ -568,7 +585,8 @@ uint8_t pollDisplay() {
   jsonStr(body, "name", r.name, sizeof(r.name));
   jsonStr(body, "discipline", r.discipline, sizeof(r.discipline));
   jsonStr(body, "last_name", r.lastName, sizeof(r.lastName));
-  if (r.role == RoleInfo::STARTER || r.role == RoleInfo::FINISH) {
+  if (r.role == RoleInfo::STARTER || r.role == RoleInfo::FINISH ||
+      r.role == RoleInfo::INFO) {
     const char* v = jsonValue(body, "lanes");
     if (v && *v == '"') {
       ++v;
@@ -577,7 +595,10 @@ uint8_t pollDisplay() {
         l.number = (uint8_t)atoi(v);
         const char* c = strchr(v, ',');
         if (!c || !c[1]) break;
-        l.state = c[1] == 's' ? RoleInfo::STOPPED : c[1] == 'r' ? RoleInfo::RUNNING : RoleInfo::READY;
+        l.state = c[1] == 's' ? RoleInfo::STOPPED
+                : c[1] == 'r' ? RoleInfo::RUNNING
+                : c[1] == 'i' ? RoleInfo::INACTIVE
+                              : RoleInfo::READY;
         c = strchr(c + 1, ',');
         l.ms = c ? (int32_t)atol(c + 1) : -1;
         r.laneCount++;
@@ -631,12 +652,19 @@ uint8_t pollDisplay() {
               r.lastRun == roleState.lastRun && r.lastAttempt == roleState.lastAttempt &&
               r.infoAlertCount == roleState.infoAlertCount &&
               r.infoAlertTotal == roleState.infoAlertTotal &&
+              r.infoPiCount == roleState.infoPiCount &&
               r.infoDeviceCount == roleState.infoDeviceCount &&
               r.infoOnlineCount == roleState.infoOnlineCount &&
               r.infoLanesDone == roleState.infoLanesDone &&
               r.infoLanesTotal == roleState.infoLanesTotal &&
+              !memcmp(r.infoPiOnline, roleState.infoPiOnline, sizeof(r.infoPiOnline)) &&
+              !memcmp(r.infoPiAgeS, roleState.infoPiAgeS, sizeof(r.infoPiAgeS)) &&
+              !memcmp(r.infoPiCpuTempX10, roleState.infoPiCpuTempX10, sizeof(r.infoPiCpuTempX10)) &&
+              !memcmp(r.infoPiCpuPercent, roleState.infoPiCpuPercent, sizeof(r.infoPiCpuPercent)) &&
+              !memcmp(r.infoPiMemPercent, roleState.infoPiMemPercent, sizeof(r.infoPiMemPercent)) &&
               !memcmp(r.infoAlertLevels, roleState.infoAlertLevels, sizeof(r.infoAlertLevels)) &&
               !memcmp(r.infoAlerts, roleState.infoAlerts, sizeof(r.infoAlerts)) &&
+              !memcmp(r.infoPiNames, roleState.infoPiNames, sizeof(r.infoPiNames)) &&
               !strcmp(r.name, roleState.name) && !strcmp(r.discipline, roleState.discipline) &&
               !strcmp(r.lastName, roleState.lastName) && r.laneCount == roleState.laneCount &&
               !memcmp(r.lanes, roleState.lanes, sizeof(r.lanes));
