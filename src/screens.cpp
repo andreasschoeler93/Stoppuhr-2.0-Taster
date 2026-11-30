@@ -711,14 +711,8 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
       printCentered(ri.state == netlink::RoleInfo::RUNNING ? "Lauf laeuft"
                     : ri.state == netlink::RoleInfo::STOPPED ? "Lauf beendet" : "Bereit", 168);
       drawInfoLanes(ri);
-      c.setFont(&FreeSans9pt7b);
-      c.setTextColor(cfg::Colors::GREY);
-      printCentered("Kurz: weiter", 237);
     } else {
       drawInfoPiVitals(ri);
-      c.setFont(&FreeSans9pt7b);
-      c.setTextColor(cfg::Colors::GREY);
-      printCentered("Kurz: Status", 237);
     }
   }
 
