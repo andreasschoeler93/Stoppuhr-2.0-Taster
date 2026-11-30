@@ -34,11 +34,20 @@ uint32_t lowBatteryShutdownMs();
 void batteryDisplayLimits(uint16_t& zeroMv, uint16_t& fullMv);
 // true, solange ein Firmware-Update vom Pi laeuft; percent = Fortschritt 0..100
 bool otaActive(uint8_t& percent);
+enum class InfoAckStatus : uint8_t { IDLE, PENDING, SUCCEEDED, FAILED };
+struct InfoAckResult {
+  InfoAckStatus status = InfoAckStatus::IDLE;
+  uint8_t acknowledged = 0;
+  uint32_t changedMs = 0;
+};
+bool requestInfoAcknowledge();
+InfoAckResult infoAcknowledgeResult();
 
 // Anzeigedaten der Rolle (Starter/Bahn), vom Server per GET /api/display geholt.
 struct RoleInfo {
-  enum Role : uint8_t { NONE = 0, STARTER = 1, LANE = 2, FINISH = 3, RANGE = 4 };
+  enum Role : uint8_t { NONE = 0, STARTER = 1, LANE = 2, FINISH = 3, RANGE = 4, INFO = 5 };
   enum State : uint8_t { READY = 0, RUNNING = 1, STOPPED = 2, INACTIVE = 3 };
+  static constexpr uint8_t INFO_ALERTS_MAX = 4;
   uint8_t role = NONE;
   // Vom Taster selbst gesetzt, solange der Pi nicht erreichbar ist (lokale Uhr statt Serverdaten).
   // Beim Ziel zaehlt laneCount dann die noch nicht gesendeten Zeitnahmen.
@@ -62,6 +71,14 @@ struct RoleInfo {
   int32_t lastMs = -1;    // letzte abgeschlossene Zeit, -1 = keine
   uint16_t lastRun = 0;
   uint16_t lastAttempt = 1;
+  uint8_t infoAlertCount = 0;
+  uint8_t infoAlertTotal = 0;
+  uint8_t infoDeviceCount = 0;
+  uint8_t infoOnlineCount = 0;
+  uint8_t infoLanesDone = 0;
+  uint8_t infoLanesTotal = 0;
+  uint8_t infoAlertLevels[INFO_ALERTS_MAX] = {};
+  char infoAlerts[INFO_ALERTS_MAX][81] = {};
   uint32_t seq = 0;       // zaehlt hoch, wenn sich der Inhalt (ausser der Uhr) aendert
   char name[32] = "";
   char discipline[32] = "";

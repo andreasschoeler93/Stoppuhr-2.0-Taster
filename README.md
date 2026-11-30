@@ -1,4 +1,4 @@
-# Taster – Firmware (v0.23.1)
+# Taster – Firmware (v0.24.0)
 
 Firmware für den Seeed XIAO ESP32-S3 (PlatformIO, Arduino-Framework). Der Taster misst den Zeitpunkt eines Tastendrucks
 auf die Mikrosekunde, schickt ihn per WLAN an den Pi (Repository `Stoppuhr`) und zeigt je nach Rolle Start, Bahn oder die Zuordnung an.
@@ -80,8 +80,8 @@ Pi-Versionen ohne diese Einstellung lassen die Töne beim Start eingeschaltet.
 
 ### Zwei Netze (Koffer und Bad, ab v0.10.0)
 
-Mit `SECRET_WIFI2_*` kennt der Taster ein zweites WLAN. Ohne Rolle ist er im Koffer-WLAN, mit Rolle (oder in Bereitschaft) wechselt er sofort
-ins Bad-WLAN, auch wenn es gerade nicht erreichbar ist. Zurück geht er nur, wenn die Rolle entzogen oder der Wettkampf beendet wird.
+Mit `SECRET_WIFI2_*` kennt der Taster ein zweites WLAN. Ohne Rolle ist er im Koffer-WLAN, mit Wettkampfrolle (oder in Bereitschaft) wechselt er sofort
+ins Bad-WLAN, auch wenn es gerade nicht erreichbar ist. Der Info-Taster bleibt immer im Koffer-WLAN. Zurück geht ein Wettkampftaster nur, wenn die Rolle entzogen oder der Wettkampf beendet wird.
 Bleibt `SECRET_WIFI2_SSID` leer, gibt es nur ein Netz. Aufbau der Pis: `deploy/zwei-pi/README.md` im Stoppuhr-Repository.
 
 ### WLAN-Daten vom Pi ändern (ab v0.12.0)
@@ -104,6 +104,7 @@ Ohne Rolle zeigt der Taster die Zuordnung (Akku-Prozent und Buchstabe, untere Le
 
 - **Start** (rot): Kopfzeile „Start“ / „Lauf N“, darunter alle Bahnen des Laufs (links Ziffer, rechts Zeit; `--:--,--` solange die Bahn wartet).
 - **Bahn N**: blau = bereit, grün = läuft, grau = gestoppt oder ohne Startkarte; Name, Disziplin, letzte Zeit. Gestoppte Zeiten stehen in Gelb.
+- **Info** (ab v0.24.0, Pi v0.45.0): auf der ersten Pi-Seite zuweisbar und immer im Koffer-WLAN. Kurzes Drücken wechselt zwischen Laufstatus, aktuellen Meldungen, Vitaldaten des Tasters und Online-/Bahnzähler. Meldungen werden alle vier Sekunden durchgeschaltet; zwei Sekunden Halten quittiert die aktuell aktiven Meldungen. Ergebnis oder Fehler der Quittierung erscheint auf der Meldungsseite. Ohne Verbindung zum Pi werden Meldungen als nicht live gekennzeichnet.
 
 Online zeigt die Bahn die Stoppzeit in Gelb, sobald sie vom Pi gemeldet wird. So wird bei einem wegen der
 Stopp-Sperre ignorierten Druck keine falsche Stoppzeit angezeigt; die Anzeige kann sich um die Netzwerk- und

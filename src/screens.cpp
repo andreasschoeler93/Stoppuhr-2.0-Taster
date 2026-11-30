@@ -106,6 +106,27 @@ void printFitted(const char* text, int baselineY, uint16_t color) {
   }
 }
 
+void printAlertLines(const char* text, int baselineY, uint16_t color) {
+  const char* cursor = text;
+  for (uint8_t row = 0; row < 3 && *cursor; ++row) {
+    char line[32];
+    size_t length = 0;
+    size_t lastSpace = SIZE_MAX;
+    while (cursor[length] && length < sizeof(line) - 1) {
+      if (cursor[length] == ' ') lastSpace = length;
+      if (cursor[length] == '\n') break;
+      ++length;
+    }
+    if (cursor[length] && lastSpace != SIZE_MAX) length = lastSpace;
+    if (length == 0 && cursor[0]) length = min(strlen(cursor), sizeof(line) - 1);
+    memcpy(line, cursor, length);
+    line[length] = '\0';
+    printFitted(line, baselineY + row * 22, color);
+    cursor += length;
+    while (*cursor == ' ' || *cursor == '\n') ++cursor;
+  }
+}
+
 void drawTime(const netlink::RoleInfo& ri, uint16_t bg) {
   GFXcanvas16& c = display::canvas();
   c.fillRect(0, cfg::Layout::ROLE_TIME_BAND_TOP, cfg::Screen::W, cfg::Layout::ROLE_TIME_BAND_H, bg);
@@ -475,6 +496,155 @@ void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m) 
     c.setFont(&FreeSans9pt7b);
     c.setTextColor(cfg::Colors::SUB);
     printFitted(meta, cfg::Layout::ROLE_LAST_META_Y, cfg::Colors::SUB);
+  }
+
+  display::renderBottomBar(bg, letter, m);
+}
+
+void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
+              uint8_t page, uint8_t alertIndex, bool piOnline,
+              netlink::InfoAckResult ack) {
+  if (!display::ready()) return;
+
+  GFXcanvas16& c = display::canvas();
+  const uint16_t bg = cfg::rgb565(15, 35, 70);
+  const char* titles[] = {"Status", "Meldungen", "Vitaldaten", "Geraete"};
+  page %= sizeof(titles) / sizeof(titles[0]);
+  c.fillScreen(bg);
+  c.setTextColor(cfg::Colors::WHITE);
+  c.setFont(&FreeSans12pt7b);
+  c.setCursor(cfg::Screen::SAFE, cfg::Layout::ROLE_HEADER_Y);
+  c.print("Info");
+  c.setFont(&FreeSans9pt7b);
+  const char* connection = piOnline ? "Pi online" : "Pi offline";
+  c.setTextColor(piOnline ? cfg::Colors::GREY : cfg::rgb565(255, 100, 80));
+  int16_t xb, yb;
+  uint16_t w, h;
+  c.getTextBounds(connection, 0, 0, &xb, &yb, &w, &h);
+  c.setCursor(cfg::Screen::W - cfg::Screen::SAFE - (int)w, cfg::Layout::ROLE_HEADER_Y);
+  c.print(connection);
+  c.setTextColor(cfg::Colors::WHITE);
+  c.setFont(&FreeSans12pt7b);
+  printCentered(titles[page], 62);
+
+  if (page == 0) {
+    char run[32];
+    if (ri.attempt > 1) snprintf(run, sizeof(run), "Lauf %u / Versuch %u", ri.run, ri.attempt);
+    else snprintf(run, sizeof(run), "Lauf %u", ri.run);
+    c.setFont(&FreeSans9pt7b);
+    c.setTextColor(cfg::Colors::GREY);
+    printCentered(run, 92);
+
+    int32_t timeMs = ri.state == netlink::RoleInfo::RUNNING
+        ? ri.elapsedMs + (int32_t)(millis() - ri.recvMs)
+        : ri.state == netlink::RoleInfo::STOPPED ? ri.timeMs : -1;
+    char time[16];
+    formatTime(time, sizeof(time), timeMs);
+    c.setFont(&FreeSans24pt7b);
+    c.setTextColor(ri.state == netlink::RoleInfo::STOPPED
+                       ? cfg::Colors::TIME_STOPPED : cfg::Colors::WHITE);
+    printCentered(time, 145);
+
+    c.setFont(&FreeSans12pt7b);
+    c.setTextColor(ri.state == netlink::RoleInfo::RUNNING
+                       ? cfg::rgb565(100, 255, 130) : cfg::Colors::WHITE);
+    printCentered(ri.state == netlink::RoleInfo::RUNNING ? "Lauf laeuft"
+                  : ri.state == netlink::RoleInfo::STOPPED ? "Lauf beendet" : "Bereit", 185);
+    c.setFont(&FreeSans9pt7b);
+    c.setTextColor(cfg::Colors::GREY);
+    printCentered("Kurz: weiter  Lang: quittieren", 218);
+  } else if (page == 1) {
+    if (!piOnline) {
+      c.setFont(&FreeSans12pt7b);
+      c.setTextColor(cfg::rgb565(255, 100, 80));
+      printCentered("Keine Live-Meldungen", 120);
+      c.setFont(&FreeSans9pt7b);
+      c.setTextColor(cfg::Colors::GREY);
+      printCentered("Pi nicht erreichbar", 152);
+    } else if (ri.infoAlertCount == 0) {
+      c.setFont(&FreeSans12pt7b);
+      c.setTextColor(cfg::rgb565(100, 255, 130));
+      printCentered("Keine aktiven Meldungen", 130);
+    } else {
+      const uint8_t index = alertIndex % ri.infoAlertCount;
+      const uint8_t level = ri.infoAlertLevels[index];
+      const uint16_t color = level == 2 ? cfg::rgb565(255, 90, 75)
+                             : level == 1 ? cfg::rgb565(255, 200, 60)
+                                          : cfg::Colors::WHITE;
+      c.setFont(&FreeSans12pt7b);
+      c.setTextColor(color);
+      printCentered(level == 2 ? "Stoerung" : "Hinweis", 96);
+      char count[24];
+      snprintf(count, sizeof(count), "%u / %u", index + 1, ri.infoAlertTotal);
+      c.setFont(&FreeSans9pt7b);
+      c.setTextColor(cfg::Colors::GREY);
+      printCentered(count, 116);
+      c.setTextColor(cfg::Colors::WHITE);
+      printAlertLines(ri.infoAlerts[index], 145, cfg::Colors::WHITE);
+    }
+
+    c.setFont(&FreeSans9pt7b);
+    const bool ackFeedbackRecent = ack.changedMs && millis() - ack.changedMs < 8000;
+    c.setTextColor(ack.status == netlink::InfoAckStatus::FAILED && ackFeedbackRecent
+                       ? cfg::rgb565(255, 100, 80) : cfg::Colors::GREY);
+    if (ack.status == netlink::InfoAckStatus::PENDING) {
+      printCentered("Quittiere Meldungen...", 218);
+    } else if (ack.status == netlink::InfoAckStatus::FAILED && ackFeedbackRecent) {
+      printCentered("Quittierung fehlgeschlagen", 218);
+    } else if (ack.status == netlink::InfoAckStatus::SUCCEEDED &&
+               ackFeedbackRecent && ack.acknowledged) {
+      char result[32];
+      snprintf(result, sizeof(result), "%u Meldungen quittiert", ack.acknowledged);
+      printCentered(result, 218);
+    } else if (ack.status == netlink::InfoAckStatus::SUCCEEDED &&
+               ackFeedbackRecent) {
+      printCentered("Keine Meldungen quittiert", 218);
+    } else {
+      printCentered("Lang halten: Meldungen quittieren", 218);
+    }
+  } else if (page == 2) {
+    c.setFont(&FreeSans9pt7b);
+    c.setTextColor(cfg::Colors::GREY);
+    printCentered("Temperatur", 104);
+    c.setFont(&FreeSans12pt7b);
+    c.setTextColor(cfg::Colors::WHITE);
+    char value[24];
+    if (m.ahtOk && isfinite(m.temperature)) snprintf(value, sizeof(value), "%.1f C", m.temperature);
+    else snprintf(value, sizeof(value), "--.- C");
+    printCentered(value, 128);
+
+    c.setFont(&FreeSans9pt7b);
+    c.setTextColor(cfg::Colors::GREY);
+    printCentered("Luftfeuchtigkeit", 158);
+    c.setFont(&FreeSans12pt7b);
+    c.setTextColor(cfg::Colors::WHITE);
+    if (m.ahtOk && isfinite(m.humidity)) snprintf(value, sizeof(value), "%.0f %%", m.humidity);
+    else snprintf(value, sizeof(value), "-- %%");
+    printCentered(value, 182);
+
+    c.setFont(&FreeSans9pt7b);
+    c.setTextColor(cfg::Colors::GREY);
+    if (isfinite(m.vbat)) snprintf(value, sizeof(value), "Akku %.2f V  %u %%", m.vbat, m.vbatPercent);
+    else snprintf(value, sizeof(value), "Akku nicht verfuegbar");
+    printCentered(value, 218);
+  } else {
+    char devices[32];
+    snprintf(devices, sizeof(devices), "Online: %u / %u",
+             ri.infoOnlineCount, ri.infoDeviceCount);
+    c.setFont(&FreeSans12pt7b);
+    c.setTextColor(cfg::Colors::WHITE);
+    printCentered(devices, 120);
+
+    char lanes[32];
+    snprintf(lanes, sizeof(lanes), "Bahnen fertig: %u / %u",
+             ri.infoLanesDone, ri.infoLanesTotal);
+    c.setFont(&FreeSans12pt7b);
+    c.setTextColor(cfg::Colors::WHITE);
+    printCentered(lanes, 160);
+
+    c.setFont(&FreeSans9pt7b);
+    c.setTextColor(cfg::Colors::GREY);
+    printCentered("Kurz: weiter  Lang: quittieren", 218);
   }
 
   display::renderBottomBar(bg, letter, m);

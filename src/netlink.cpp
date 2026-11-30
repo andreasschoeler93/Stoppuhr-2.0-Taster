@@ -52,6 +52,9 @@ bool roleValid = false;
 bool roleLossPending = false;
 uint32_t roleNoneSinceMs = 0;
 portMUX_TYPE roleMux = portMUX_INITIALIZER_UNLOCKED;
+portMUX_TYPE infoAckMux = portMUX_INITIALIZER_UNLOCKED;
+bool infoAckRequested = false;
+InfoAckResult infoAckResultState;
 // Pi-Adresse einmal aufloesen und merken: ein Namensabruf pro Anfrage kostete teils Sekunden.
 volatile uint32_t piIp = 0;
 volatile bool pollNow = false;
@@ -520,6 +523,7 @@ uint8_t pollDisplay() {
          : !strcmp(roleText, "finish")  ? RoleInfo::FINISH
          : !strcmp(roleText, "lane")    ? RoleInfo::LANE
          : !strcmp(roleText, "range")   ? RoleInfo::RANGE
+         : !strcmp(roleText, "info")    ? RoleInfo::INFO
                                         : RoleInfo::NONE;
   r.rangeWarn = (int8_t)constrain(jsonInt(body, "rssi_warn", -75), -127, 0);
   r.rangeCrit = (int8_t)constrain(jsonInt(body, "rssi_crit", -85), -127, 0);
@@ -545,6 +549,22 @@ uint8_t pollDisplay() {
   r.lastMs = jsonInt(body, "last_ms", -1);
   r.lastRun = (uint16_t)jsonInt(body, "last_run", 0);
   r.lastAttempt = (uint16_t)jsonInt(body, "last_attempt", 1);
+  r.infoAlertCount = (uint8_t)constrain(
+      jsonInt(body, "info_alert_shown", 0), 0, RoleInfo::INFO_ALERTS_MAX);
+  r.infoAlertTotal = (uint8_t)constrain(jsonInt(body, "info_alert_count", 0), 0, 255);
+  r.infoDeviceCount = (uint8_t)constrain(jsonInt(body, "info_device_count", 0), 0, 255);
+  r.infoOnlineCount = (uint8_t)constrain(jsonInt(body, "info_online_count", 0), 0, 255);
+  r.infoLanesDone = (uint8_t)constrain(jsonInt(body, "info_lanes_done", 0), 0, 255);
+  r.infoLanesTotal = (uint8_t)constrain(jsonInt(body, "info_lanes_total", 0), 0, 255);
+  for (uint8_t i = 0; i < RoleInfo::INFO_ALERTS_MAX; ++i) {
+    char key[24];
+    char level[12];
+    snprintf(key, sizeof(key), "info_alert_%u", i + 1);
+    jsonStr(body, key, r.infoAlerts[i], sizeof(r.infoAlerts[i]));
+    snprintf(key, sizeof(key), "info_alert_level_%u", i + 1);
+    jsonStr(body, key, level, sizeof(level));
+    r.infoAlertLevels[i] = !strcmp(level, "danger") ? 2 : !strcmp(level, "warning") ? 1 : 0;
+  }
   jsonStr(body, "name", r.name, sizeof(r.name));
   jsonStr(body, "discipline", r.discipline, sizeof(r.discipline));
   jsonStr(body, "last_name", r.lastName, sizeof(r.lastName));
@@ -609,6 +629,14 @@ uint8_t pollDisplay() {
               r.lane == roleState.lane && r.run == roleState.run && r.attempt == roleState.attempt &&
               r.timeMs == roleState.timeMs && r.lastMs == roleState.lastMs &&
               r.lastRun == roleState.lastRun && r.lastAttempt == roleState.lastAttempt &&
+              r.infoAlertCount == roleState.infoAlertCount &&
+              r.infoAlertTotal == roleState.infoAlertTotal &&
+              r.infoDeviceCount == roleState.infoDeviceCount &&
+              r.infoOnlineCount == roleState.infoOnlineCount &&
+              r.infoLanesDone == roleState.infoLanesDone &&
+              r.infoLanesTotal == roleState.infoLanesTotal &&
+              !memcmp(r.infoAlertLevels, roleState.infoAlertLevels, sizeof(r.infoAlertLevels)) &&
+              !memcmp(r.infoAlerts, roleState.infoAlerts, sizeof(r.infoAlerts)) &&
               !strcmp(r.name, roleState.name) && !strcmp(r.discipline, roleState.discipline) &&
               !strcmp(r.lastName, roleState.lastName) && r.laneCount == roleState.laneCount &&
               !memcmp(r.lanes, roleState.lanes, sizeof(r.lanes));
@@ -694,7 +722,9 @@ bool badWifiConfigured() { return creds.ssid2[0] != '\0'; }
 bool wantBadWifi() {
   if (!badWifiConfigured()) return false;
   portENTER_CRITICAL(&roleMux);
-  bool want = roleValid && (roleState.role != RoleInfo::NONE || roleState.pendingLane != 0);
+  bool want = roleValid &&
+      ((roleState.role != RoleInfo::NONE && roleState.role != RoleInfo::INFO) ||
+       roleState.pendingLane != 0);
   portEXIT_CRITICAL(&roleMux);
   return want;
 }
@@ -785,6 +815,55 @@ void postOtaStatus(const char* version, const char* msg) {
   http.end();
 }
 
+bool takeInfoAckRequest() {
+  portENTER_CRITICAL(&infoAckMux);
+  const bool requested = infoAckRequested;
+  infoAckRequested = false;
+  portEXIT_CRITICAL(&infoAckMux);
+  return requested;
+}
+
+void setInfoAckResult(InfoAckStatus status, uint8_t acknowledged) {
+  portENTER_CRITICAL(&infoAckMux);
+  infoAckResultState.status = status;
+  infoAckResultState.acknowledged = acknowledged;
+  infoAckResultState.changedMs = millis();
+  portEXIT_CRITICAL(&infoAckMux);
+}
+
+void postInfoAcknowledge() {
+  if (WiFi.status() != WL_CONNECTED) {
+    device_log::addf("info alert acknowledgement failed: offline");
+    setInfoAckResult(InfoAckStatus::FAILED, 0);
+    return;
+  }
+  HTTPClient http;
+  http.setConnectTimeout(cfg::Net::HTTP_TIMEOUT_MS);
+  http.setTimeout(cfg::Net::HTTP_TIMEOUT_MS);
+  if (!http.begin(baseUrl() + "/api/display/acknowledge")) {
+    device_log::addf("info alert acknowledgement failed: begin");
+    setInfoAckResult(InfoAckStatus::FAILED, 0);
+    return;
+  }
+  http.addHeader("Content-Type", "application/json");
+  if (creds.key[0]) http.addHeader("X-Api-Key", creds.key);
+  char body[64];
+  snprintf(body, sizeof(body), "{\"mac\":\"%s\"}", deviceMac.c_str());
+  const int code = http.POST(body);
+  uint8_t acknowledged = 0;
+  if (code == 200) {
+    const String response = http.getString();
+    acknowledged = (uint8_t)constrain(jsonInt(response, "acknowledged", 0), 0, 255);
+    setInfoAckResult(InfoAckStatus::SUCCEEDED, acknowledged);
+    device_log::addf("info alerts acknowledged count=%u", acknowledged);
+  } else {
+    device_log::addf("info alert acknowledgement failed http=%d", code);
+    setInfoAckResult(InfoAckStatus::FAILED, 0);
+  }
+  http.end();
+  pollNow = true;
+}
+
 // Laedt die Firmware vom Pi, prueft MD5 und startet neu. Kehrt nur bei Fehlern zurueck.
 void performOta(const OtaOffer& offer) {
   const char* err = nullptr;
@@ -848,6 +927,8 @@ void housekeepingTask(void*) {
   uint32_t lastRegisterMs = 0;
   bool registered = false;
   for (;;) {
+    if (takeInfoAckRequest()) postInfoAcknowledge();
+
     OtaOffer offer;
     portENTER_CRITICAL(&otaMux);
     offer = otaOffer;
@@ -857,7 +938,9 @@ void housekeepingTask(void*) {
         && !button::pending() && !button::overflowed() && !queueOverflowed() && !triggerRejected() &&
         WiFi.status() == WL_CONNECTED) {
       portENTER_CRITICAL(&roleMux);
-      const bool assigned = roleValid && (roleState.role != RoleInfo::NONE || roleState.pendingLane != 0);
+      const bool assigned = roleValid &&
+          ((roleState.role != RoleInfo::NONE && roleState.role != RoleInfo::INFO) ||
+           roleState.pendingLane != 0);
       portEXIT_CRITICAL(&roleMux);
       if (!assigned) performOta(offer);
     }
@@ -1051,6 +1134,27 @@ void batteryDisplayLimits(uint16_t& zeroMv, uint16_t& fullMv) {
 bool otaActive(uint8_t& percent) {
   percent = otaPercent;
   return otaBusy;
+}
+
+bool requestInfoAcknowledge() {
+  portENTER_CRITICAL(&infoAckMux);
+  if (infoAckRequested || infoAckResultState.status == InfoAckStatus::PENDING) {
+    portEXIT_CRITICAL(&infoAckMux);
+    return false;
+  }
+  infoAckRequested = true;
+  infoAckResultState.status = InfoAckStatus::PENDING;
+  infoAckResultState.acknowledged = 0;
+  infoAckResultState.changedMs = millis();
+  portEXIT_CRITICAL(&infoAckMux);
+  return true;
+}
+
+InfoAckResult infoAcknowledgeResult() {
+  portENTER_CRITICAL(&infoAckMux);
+  const InfoAckResult result = infoAckResultState;
+  portEXIT_CRITICAL(&infoAckMux);
+  return result;
 }
 
 bool roleInfo(RoleInfo& out) {

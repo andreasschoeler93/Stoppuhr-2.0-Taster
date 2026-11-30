@@ -17,6 +17,9 @@ uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane = 0
 
 // Rollenansicht "Start" bzw. "Bahn N" mit Zeit, Name, Disziplin und letzter Zeit.
 void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
+void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
+              uint8_t page, uint8_t alertIndex, bool piOnline,
+              netlink::InfoAckResult ack);
 // Funktest-Ansicht (Rolle RANGE): Signalstaerke in dBm mit Ampelfarbe
 void drawRange(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
 // Aktualisiert nur das Zeitfeld (laufende Uhr), ohne das ganze Bild zu uebertragen.
