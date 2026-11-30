@@ -28,10 +28,10 @@ struct Data {
 void begin();
 // Gibt eine Bitmaske aus Changed zurueck.
 uint8_t update();
-// Wertet neue Akku-Messungen mit zeitlicher Bestaetigung und Hysterese aus.
+// Wertet neue Akku-Messungen fuer die Prozentwarnung mit Hysterese aus.
 uint8_t updateBatteryWarning(uint8_t warningPercent);
 bool batteryWarningActive();
-bool batteryShutdownDue(uint32_t shutdownAfterMs);
+bool batteryShutdownDue(uint16_t criticalVoltageMv);
 const Data& data();
 
 }  // namespace measure

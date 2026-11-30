@@ -23,14 +23,10 @@ uint8_t batteryRecoverySamples = 0;
 uint8_t batteryWarningPercent = 0;
 bool batteryWarningConfigured = false;
 bool batteryWarningOn = false;
-bool batteryAtOrBelowThreshold = false;
 bool batterySampleProcessed = false;
 bool batteryValidityKnown = false;
 bool batteryWasValid = true;
 uint32_t lastBatteryWarningSampleId = 0;
-uint32_t lowBatteryCandidateSinceMs = 0;
-uint32_t lowBatteryDurationMs = 0;
-uint32_t lastLowBatterySampleMs = 0;
 
 struct BatteryReading {
   uint32_t rawAverage;
@@ -235,16 +231,13 @@ uint8_t update() {
 }
 
 uint8_t updateBatteryWarning(uint8_t warningPercent) {
-  const uint32_t now = millis();
   if (!batteryWarningConfigured || warningPercent != batteryWarningPercent) {
     const bool wasActive = batteryWarningOn;
     batteryWarningConfigured = true;
     batteryWarningPercent = warningPercent;
     batteryWarningOn = false;
-    batteryAtOrBelowThreshold = false;
     lowBatterySamples = 0;
     batteryRecoverySamples = 0;
-    lowBatteryDurationMs = 0;
     batterySampleProcessed = true;
     lastBatteryWarningSampleId = g.vbatSampleId;
     return wasActive ? CHANGED_BATTERY : CHANGED_NONE;
@@ -258,44 +251,29 @@ uint8_t updateBatteryWarning(uint8_t warningPercent) {
   if (!isfinite(g.vbat)) {
     lowBatterySamples = 0;
     batteryRecoverySamples = 0;
-    batteryAtOrBelowThreshold = false;
-    lowBatteryDurationMs = 0;
-    lastLowBatterySampleMs = now;
     return CHANGED_NONE;
   }
 
-  const bool wasAtOrBelowThreshold = batteryAtOrBelowThreshold;
-  batteryAtOrBelowThreshold = g.vbatPercentRaw <= warningPercent;
+  const bool atOrBelowThreshold = g.vbatPercentRaw <= warningPercent;
 
   if (!batteryWarningOn) {
-    if (!batteryAtOrBelowThreshold) {
+    if (!atOrBelowThreshold) {
       lowBatterySamples = 0;
       return CHANGED_NONE;
     }
 
-    if (lowBatterySamples == 0) lowBatteryCandidateSinceMs = now;
     if (++lowBatterySamples < cfg::Timing::LOW_BATTERY_CONFIRM_SAMPLES) return CHANGED_NONE;
 
     batteryWarningOn = true;
     batteryRecoverySamples = 0;
-    lowBatteryDurationMs = now - lowBatteryCandidateSinceMs;
-    lastLowBatterySampleMs = now;
     return CHANGED_BATTERY;
   }
 
-  if (batteryAtOrBelowThreshold) {
+  if (atOrBelowThreshold) {
     batteryRecoverySamples = 0;
-    if (wasAtOrBelowThreshold) {
-      lowBatteryDurationMs += now - lastLowBatterySampleMs;
-    } else {
-      lowBatteryDurationMs = 0;
-    }
-    lastLowBatterySampleMs = now;
     return CHANGED_NONE;
   }
 
-  lowBatteryDurationMs = 0;
-  lastLowBatterySampleMs = now;
   const uint16_t recoveryPercent = (uint16_t)warningPercent
     + cfg::Timing::LOW_BATTERY_RECOVERY_MARGIN_PERCENT;
   if (g.vbatPercentRaw >= recoveryPercent) {
@@ -315,9 +293,38 @@ bool batteryWarningActive() {
   return batteryWarningOn;
 }
 
-bool batteryShutdownDue(uint32_t shutdownAfterMs) {
-  if (!batteryWarningOn || !batteryAtOrBelowThreshold || shutdownAfterMs == 0) return false;
-  return lowBatteryDurationMs + millis() - lastLowBatterySampleMs >= shutdownAfterMs;
+bool batteryShutdownDue(uint16_t criticalVoltageMv) {
+  static uint16_t activeLimitMv = 0xFFFF;
+  static uint32_t lastSampleId = UINT32_MAX;
+  static uint32_t criticalSinceMs = 0;
+  static bool criticalVoltageActive = false;
+  const uint32_t now = millis();
+
+  if (criticalVoltageMv != activeLimitMv) {
+    activeLimitMv = criticalVoltageMv;
+    lastSampleId = g.vbatSampleId;
+    criticalVoltageActive = false;
+  }
+  if (criticalVoltageMv == 0 || !isfinite(g.vbat)) {
+    lastSampleId = g.vbatSampleId;
+    criticalVoltageActive = false;
+    return false;
+  }
+  if (g.vbatSampleId != lastSampleId) {
+    lastSampleId = g.vbatSampleId;
+    if (g.vbat * 1000.0f <= criticalVoltageMv) {
+      if (!criticalVoltageActive) criticalSinceMs = lastVbatMs;
+      criticalVoltageActive = true;
+    } else {
+      criticalVoltageActive = false;
+    }
+  }
+  if (now - lastVbatMs > 2 * cfg::Timing::VBAT_POLL_MS) {
+    criticalVoltageActive = false;
+    return false;
+  }
+  return criticalVoltageActive &&
+         now - criticalSinceMs >= cfg::Timing::BATTERY_SHUTDOWN_CONFIRM_MS;
 }
 
 const Data& data() {

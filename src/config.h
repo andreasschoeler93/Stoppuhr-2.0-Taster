@@ -37,7 +37,7 @@
 // Versionsschema: MAJOR.MINOR.PATCH (siehe README)
 #define FW_VERSION_MAJOR 0
 #define FW_VERSION_MINOR 24
-#define FW_VERSION_PATCH 1
+#define FW_VERSION_PATCH 2
 #define FW_STR_(x) #x
 #define FW_STR(x) FW_STR_(x)
 #define FW_VERSION "v" FW_STR(FW_VERSION_MAJOR) "." FW_STR(FW_VERSION_MINOR) "." FW_STR(FW_VERSION_PATCH)
@@ -136,8 +136,8 @@ struct Timing {
   static constexpr uint8_t LOW_BATTERY_CONFIRM_SAMPLES = 3;
   static constexpr uint8_t LOW_BATTERY_RECOVERY_MARGIN_PERCENT = 2;
   static constexpr uint8_t LOW_BATTERY_RECOVERY_SAMPLES = 3;
-  // Abschaltung nach dieser Zeit mit bestaetigtem niedrigem Akku.
-  static constexpr uint32_t LOW_BATTERY_SHUTDOWN_MS = 5UL * 60UL * 1000UL;
+  // Kritische Spannung muss fuer diese Dauer bestaetigt sein, bevor abgeschaltet wird.
+  static constexpr uint32_t BATTERY_SHUTDOWN_CONFIRM_MS = 15UL * 1000UL;
   static constexpr uint32_t LOW_BATTERY_BEEP_INTERVAL_MS = 5000;
   // Dauer einer sichtbaren bzw. ausgeblendeten Blinkphase.
   static constexpr uint32_t LOW_BATTERY_BLINK_MS = 500;

@@ -227,15 +227,15 @@ void loop() {
       lastLowBatteryBeepMs = now;
       beep::lowBattery();
     }
-    if (measure::batteryShutdownDue(netlink::lowBatteryShutdownMs())) {
-      device_log::addf("shutdown due to low battery");
-      digitalWrite(cfg::Pins::HOLD, LOW);
-      return;
-    }
     if (now - lastLowBatteryBlinkMs >= cfg::Timing::LOW_BATTERY_BLINK_MS) {
       lastLowBatteryBlinkMs = now;
       changed |= measure::CHANGED_BATTERY;
     }
+  }
+  if (measure::batteryShutdownDue(netlink::batteryShutdownLimitMv())) {
+    device_log::addf("shutdown due to critical battery voltage");
+    digitalWrite(cfg::Pins::HOLD, LOW);
+    return;
   }
   lowBatteryWasActive = lowBattery;
 
