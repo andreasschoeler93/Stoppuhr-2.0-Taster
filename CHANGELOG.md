@@ -16,6 +16,7 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.24.3 | 2026-11-30 | 0.45.2 | Info-Taster: laufende Zeitanzeige flüssiger aktualisiert, indem nur das Zeitfeld häufiger neu gezeichnet wird. |
 | v0.24.2 | 2026-11-30 | 0.45.3 | Akkuwarnung bleibt prozentbasiert; automatische Abschaltung erfolgt nach mindestens 15 s unter einer separat einstellbaren kritischen Spannung (Standard 3,30 V, 0 = aus). |
 | v0.24.1 | 2026-11-30 | 0.45.2 | Info-Taster: Status mit farbigen Bahnzuständen, Vitaldaten beider Pis und rote/gelbe Popup-Meldungen, die bis zum Langdruck-Quittieren sichtbar bleiben. |
 | v0.24.0 | 2026-11-30 | 0.45.0 | Neue Info-Rolle: bleibt im Koffer-WLAN, zeigt Status, Meldungen, Vitaldaten und Online-Zähler; kurzes Drücken wechselt die vier Seiten, 2 s Halten quittiert aktive Meldungen. |

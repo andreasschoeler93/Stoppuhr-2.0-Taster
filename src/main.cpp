@@ -552,7 +552,7 @@ void loop() {
     } else if (ri.role == netlink::RoleInfo::INFO) {
       static uint8_t drawnInfoPage = 0xFF;
       static uint8_t drawnInfoAlertIndex = 0xFF;
-      static uint32_t lastInfoDrawMs = 0;
+      static uint32_t lastInfoClockMs = 0;
       static uint32_t drawnInfoAckChangedMs = 0;
       static bool drawnInfoServerOnline = false;
       const uint8_t alertIndex = ri.infoAlertCount
@@ -562,8 +562,7 @@ void loop() {
       const netlink::InfoAckResult ack = netlink::infoAcknowledgeResult();
       if (uiMode != UiMode::ROLE || ri.seq != roleSeq || infoPage != drawnInfoPage ||
           alertIndex != drawnInfoAlertIndex || piOnline != drawnInfoServerOnline ||
-          ack.changedMs != drawnInfoAckChangedMs || (changed & measure::CHANGED_BATTERY) ||
-          millis() - lastInfoDrawMs >= 250) {
+          ack.changedMs != drawnInfoAckChangedMs || (changed & measure::CHANGED_BATTERY)) {
         uiMode = UiMode::ROLE;
         roleSeq = ri.seq;
         screens::drawInfo(ri, assignLetter, m, infoPage, alertIndex, piOnline, ack);
@@ -571,9 +570,14 @@ void loop() {
         drawnInfoAlertIndex = alertIndex;
         drawnInfoServerOnline = piOnline;
         drawnInfoAckChangedMs = ack.changedMs;
-        lastInfoDrawMs = millis();
+        lastInfoClockMs = millis();
       } else if (changed & measure::CHANGED_BAR) {
         display::renderBottomBar(cfg::Colors::ROLE_READY, assignLetter, m);
+      } else if (infoPage == 0 && !ri.infoAlertCount &&
+                 ri.state == netlink::RoleInfo::RUNNING &&
+                 millis() - lastInfoClockMs >= cfg::Timing::ROLE_CLOCK_MS) {
+        screens::drawInfoClock(ri);
+        lastInfoClockMs = millis();
       }
     } else if (uiMode != UiMode::ROLE || ri.seq != roleSeq || offChanged ||
                (changed & measure::CHANGED_BATTERY)) {

@@ -1,4 +1,4 @@
-# Taster – Firmware (v0.24.2)
+# Taster – Firmware (v0.24.3)
 
 Firmware für den Seeed XIAO ESP32-S3 (PlatformIO, Arduino-Framework). Der Taster misst den Zeitpunkt eines Tastendrucks
 auf die Mikrosekunde, schickt ihn per WLAN an den Pi (Repository `Stoppuhr`) und zeigt je nach Rolle Start, Bahn oder die Zuordnung an.
@@ -104,7 +104,7 @@ Ohne Rolle zeigt der Taster die Zuordnung (Akku-Prozent und Buchstabe, untere Le
 
 - **Start** (rot): Kopfzeile „Start“ / „Lauf N“, darunter alle Bahnen des Laufs (links Ziffer, rechts Zeit; `--:--,--` solange die Bahn wartet).
 - **Bahn N**: blau = bereit, grün = läuft, grau = gestoppt oder ohne Startkarte; Name, Disziplin, letzte Zeit. Gestoppte Zeiten stehen in Gelb.
-- **Info** (ab v0.24.0, Anzeigeupdates ab v0.24.1/Pi v0.45.2): auf der ersten Pi-Seite zuweisbar und immer im Koffer-WLAN. Kurzes Drücken wechselt zwischen Laufstatus und Vitaldaten beider Pis. Die Statusseite zeigt die Laufzeit groß und die Bahnen farbig (läuft, fertig, bereit oder frei). Aktive rote und gelbe Meldungen erscheinen automatisch als Popup und bleiben bis zum Quittieren sichtbar; zwei Sekunden Halten quittiert alle aktuell aktiven Meldungen.
+- **Info** (ab v0.24.0, Anzeigeupdates ab v0.24.1/Pi v0.45.2): auf der ersten Pi-Seite zuweisbar und immer im Koffer-WLAN. Kurzes Drücken wechselt zwischen Laufstatus und Vitaldaten beider Pis. Die Statusseite zeigt die Laufzeit groß und die Bahnen farbig (läuft, fertig, bereit oder frei); ab v0.24.3 wird die laufende Zeit flüssiger und nur im Zeitfeld aktualisiert. Aktive rote und gelbe Meldungen erscheinen automatisch als Popup und bleiben bis zum Quittieren sichtbar; zwei Sekunden Halten quittiert alle aktuell aktiven Meldungen.
 
 Online zeigt die Bahn die Stoppzeit in Gelb, sobald sie vom Pi gemeldet wird. So wird bei einem wegen der
 Stopp-Sperre ignorierten Druck keine falsche Stoppzeit angezeigt; die Anzeige kann sich um die Netzwerk- und

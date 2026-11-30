@@ -55,6 +55,19 @@ void formatTime(char* out, size_t size, int32_t ms) {
   snprintf(out, size, "%02ld:%02ld,%02ld", (long)(cs / 6000), (long)((cs / 100) % 60), (long)(cs % 100));
 }
 
+void drawInfoTime(const netlink::RoleInfo& ri) {
+  const int32_t timeMs = ri.state == netlink::RoleInfo::RUNNING
+      ? ri.elapsedMs + (int32_t)(millis() - ri.recvMs)
+      : ri.state == netlink::RoleInfo::STOPPED ? ri.timeMs : -1;
+  char time[16];
+  formatTime(time, sizeof(time), timeMs);
+  GFXcanvas16& c = display::canvas();
+  c.setFont(&FreeSans24pt7b);
+  c.setTextColor(ri.state == netlink::RoleInfo::STOPPED
+                     ? cfg::Colors::TIME_STOPPED : cfg::Colors::WHITE);
+  printCentered(time, 142);
+}
+
 // Aktuell anzuzeigende Zeit; -1 = unbekannt
 int32_t shownTime(const netlink::RoleInfo& ri) {
   if (ri.state == netlink::RoleInfo::RUNNING) return ri.elapsedMs + (int32_t)(millis() - ri.recvMs);
@@ -682,15 +695,7 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
       c.setTextColor(cfg::Colors::WHITE);
       printCentered(run, 94);
 
-      const int32_t timeMs = ri.state == netlink::RoleInfo::RUNNING
-          ? ri.elapsedMs + (int32_t)(millis() - ri.recvMs)
-          : ri.state == netlink::RoleInfo::STOPPED ? ri.timeMs : -1;
-      char time[16];
-      formatTime(time, sizeof(time), timeMs);
-      c.setFont(&FreeSans24pt7b);
-      c.setTextColor(ri.state == netlink::RoleInfo::STOPPED
-                         ? cfg::Colors::TIME_STOPPED : cfg::Colors::WHITE);
-      printCentered(time, 142);
+      drawInfoTime(ri);
 
       c.setFont(&FreeSans9pt7b);
       c.setTextColor(ri.state == netlink::RoleInfo::RUNNING
@@ -712,6 +717,17 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
   }
 
   display::renderBottomBar(showAlert ? alertBg : bg, letter, m);
+}
+
+void drawInfoClock(const netlink::RoleInfo& ri) {
+  if (!display::ready() || ri.state != netlink::RoleInfo::RUNNING) return;
+
+  constexpr int timeTop = 108;
+  constexpr int timeHeight = 50;
+  GFXcanvas16& c = display::canvas();
+  c.fillRect(0, timeTop, cfg::Screen::W, timeHeight, cfg::rgb565(15, 35, 70));
+  drawInfoTime(ri);
+  display::flushRows(timeTop, timeHeight);
 }
 
 void drawRoleClock(const netlink::RoleInfo& ri) {

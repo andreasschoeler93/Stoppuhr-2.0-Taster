@@ -3,7 +3,7 @@
 #include "measurements.h"
 #include "netlink.h"
 
-// Ansichten. Jede Ansicht zeichnet das komplette Bild inklusive unterer Leiste.
+// Ansichten zeichnen das Vollbild; die Info-Uhr aktualisiert nur ihr Zeitfeld.
 namespace screens {
 
 void drawSplash(char letter, const measure::Data& m);
@@ -20,6 +20,7 @@ void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
 void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
               uint8_t page, uint8_t alertIndex, bool piOnline,
               netlink::InfoAckResult ack);
+void drawInfoClock(const netlink::RoleInfo& ri);
 // Funktest-Ansicht (Rolle RANGE): Signalstaerke in dBm mit Ampelfarbe
 void drawRange(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
 // Aktualisiert nur das Zeitfeld (laufende Uhr), ohne das ganze Bild zu uebertragen.
