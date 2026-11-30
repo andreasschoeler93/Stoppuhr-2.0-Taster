@@ -17,6 +17,14 @@ uint16_t bgFromPercent(uint8_t percent) {
   return cfg::rgb565(180, 0, 0);
 }
 
+uint16_t infoBackground(const netlink::RoleInfo& ri, uint8_t alertIndex) {
+  if (!ri.infoAlertCount) return cfg::rgb565(15, 35, 70);
+  const uint8_t index = alertIndex % ri.infoAlertCount;
+  return ri.infoAlertLevels[index] == 2
+      ? cfg::rgb565(95, 15, 20)
+      : cfg::rgb565(85, 60, 10);
+}
+
 void printCentered(const char* text, int baselineY) {
   GFXcanvas16& c = display::canvas();
   int16_t xb, yb;
@@ -638,9 +646,7 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
   GFXcanvas16& c = display::canvas();
   const uint16_t bg = cfg::rgb565(15, 35, 70);
   const bool showAlert = ri.infoAlertCount > 0;
-  const uint16_t alertBg = showAlert && ri.infoAlertLevels[alertIndex % ri.infoAlertCount] == 2
-      ? cfg::rgb565(95, 15, 20)
-      : cfg::rgb565(85, 60, 10);
+  const uint16_t alertBg = infoBackground(ri, alertIndex);
   page %= 2;
   c.fillScreen(bg);
   c.setTextColor(cfg::Colors::WHITE);
@@ -717,6 +723,11 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
   }
 
   display::renderBottomBar(showAlert ? alertBg : bg, letter, m);
+}
+
+void drawInfoBottomBar(const netlink::RoleInfo& ri, char letter,
+                       const measure::Data& m, uint8_t alertIndex) {
+  display::renderBottomBar(infoBackground(ri, alertIndex), letter, m);
 }
 
 void drawInfoClock(const netlink::RoleInfo& ri) {

@@ -572,7 +572,7 @@ void loop() {
         drawnInfoAckChangedMs = ack.changedMs;
         lastInfoClockMs = millis();
       } else if (changed & measure::CHANGED_BAR) {
-        display::renderBottomBar(cfg::Colors::ROLE_READY, assignLetter, m);
+        screens::drawInfoBottomBar(ri, assignLetter, m, alertIndex);
       } else if (infoPage == 0 && !ri.infoAlertCount &&
                  ri.state == netlink::RoleInfo::RUNNING &&
                  millis() - lastInfoClockMs >= cfg::Timing::ROLE_CLOCK_MS) {

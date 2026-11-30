@@ -20,6 +20,8 @@ void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
 void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
               uint8_t page, uint8_t alertIndex, bool piOnline,
               netlink::InfoAckResult ack);
+void drawInfoBottomBar(const netlink::RoleInfo& ri, char letter,
+                       const measure::Data& m, uint8_t alertIndex);
 void drawInfoClock(const netlink::RoleInfo& ri);
 // Funktest-Ansicht (Rolle RANGE): Signalstaerke in dBm mit Ampelfarbe
 void drawRange(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
