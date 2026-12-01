@@ -35,6 +35,7 @@ void batteryDisplayLimits(uint16_t& zeroMv, uint16_t& fullMv);
 // true, solange ein Firmware-Update vom Pi laeuft; percent = Fortschritt 0..100
 bool otaActive(uint8_t& percent);
 enum class InfoAckStatus : uint8_t { IDLE, PENDING, SUCCEEDED, FAILED };
+enum class InfoWifiProfile : uint8_t { KOFFER, BAD, BAD_NOT_CONFIGURED, SAVE_FAILED };
 struct InfoAckResult {
   InfoAckStatus status = InfoAckStatus::IDLE;
   uint8_t acknowledged = 0;
@@ -42,6 +43,8 @@ struct InfoAckResult {
 };
 bool requestInfoAcknowledge();
 InfoAckResult infoAcknowledgeResult();
+InfoWifiProfile toggleInfoWifi();
+bool infoWifiOverrideActive();
 
 // Anzeigedaten der Rolle (Starter/Bahn), vom Server per GET /api/display geholt.
 struct RoleInfo {

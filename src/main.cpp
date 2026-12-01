@@ -14,6 +14,7 @@
 #include "config.h"
 #include "device_log.h"
 #include "display.h"
+#include "info_button.h"
 #include "measurements.h"
 #include "netlink.h"
 #include "press_gate.h"
@@ -38,8 +39,12 @@ bool pendingSent = false;
 bool localShutdownRequested = false;
 uint8_t infoPage = 0;
 bool infoPressPending = false;
-bool infoLongPressHandled = false;
 int64_t infoPressUs = 0;
+bool infoDeviceConfigured = false;
+bool infoWifiNoticeActive = false;
+bool infoWifiNoticeDrawn = false;
+uint32_t infoWifiNoticeAtMs = 0;
+netlink::InfoWifiProfile infoWifiNoticeProfile = netlink::InfoWifiProfile::BAD_NOT_CONFIGURED;
 int64_t abortNoticePressUs = 0;
 uint32_t abortNoticeAtMs = 0;
 netlink::AbortStatus lastAbortStatus = netlink::AbortStatus::NONE;
@@ -133,21 +138,40 @@ void loop() {
   netlink::RoleInfo finishRole;
   const bool haveInputRole = netlink::roleInfo(finishRole);
   if (haveInputRole && finishRole.role == netlink::RoleInfo::INFO) {
+    infoDeviceConfigured = true;
+  } else if (netlink::infoWifiOverrideActive()) {
+    infoDeviceConfigured = true;
+  } else if (netlink::serverOnline()) {
+    infoDeviceConfigured = false;
+  }
+  if (infoDeviceConfigured) {
     while (button::pressed(&pressUs)) {
       infoPressUs = pressUs;
       infoPressPending = true;
-      infoLongPressHandled = false;
     }
     if (infoPressPending) {
       const bool stillDown = button::down();
       const int64_t heldUs = esp_timer_get_time() - infoPressUs;
-      if (!infoLongPressHandled &&
-          heldUs >= (int64_t)cfg::Timing::INFO_ACK_LONG_PRESS_MS * 1000) {
-        netlink::requestInfoAcknowledge();
-        infoLongPressHandled = true;
-      }
       if (!stillDown) {
-          if (!infoLongPressHandled) infoPage = (infoPage + 1) % 2;
+        const uint32_t heldMs = static_cast<uint32_t>(heldUs / 1000);
+        switch (info_button::actionForRelease(heldMs)) {
+          case info_button::ReleaseAction::NEXT_PAGE:
+            infoPage = (infoPage + 1) % 2;
+            break;
+          case info_button::ReleaseAction::ACKNOWLEDGE:
+            netlink::requestInfoAcknowledge();
+            break;
+          case info_button::ReleaseAction::WIFI_SWITCH:
+            infoWifiNoticeProfile = netlink::toggleInfoWifi();
+            infoWifiNoticeAtMs = millis();
+            infoWifiNoticeActive = true;
+            infoWifiNoticeDrawn = false;
+            if (infoWifiNoticeProfile == netlink::InfoWifiProfile::BAD ||
+                infoWifiNoticeProfile == netlink::InfoWifiProfile::KOFFER) {
+              beep::click();
+            }
+            break;
+        }
         infoPressPending = false;
       }
     }
@@ -405,7 +429,7 @@ void loop() {
   static bool drawnShutdownRed = false;
   static bool finalShutdownBeepPlayed = false;
   const int64_t heldSinceUs = button::downSinceUs();
-  if (ri.role == netlink::RoleInfo::INFO) {
+  if (ri.role == netlink::RoleInfo::INFO || infoDeviceConfigured) {
     if (shutdownNoticeShown) {
       shutdownNoticeShown = false;
       shutdownBlocked = false;
@@ -513,6 +537,21 @@ void loop() {
   }
   if (abortScreenShown) {
     abortScreenShown = false;
+    uiMode = UiMode::SPLASH;
+    modeStartedMs = millis() - cfg::Timing::SPLASH_MS;
+  }
+
+  if (infoWifiNoticeActive) {
+    if (millis() - infoWifiNoticeAtMs < 2500) {
+      if (!infoWifiNoticeDrawn) {
+        screens::drawInfoWifiNotice(infoWifiNoticeProfile);
+        infoWifiNoticeDrawn = true;
+      }
+      delay(5);
+      return;
+    }
+    infoWifiNoticeActive = false;
+    infoWifiNoticeDrawn = false;
     uiMode = UiMode::SPLASH;
     modeStartedMs = millis() - cfg::Timing::SPLASH_MS;
   }

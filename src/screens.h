@@ -23,6 +23,7 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
 void drawInfoBottomBar(const netlink::RoleInfo& ri, char letter,
                        const measure::Data& m, uint8_t alertIndex);
 void drawInfoClock(const netlink::RoleInfo& ri);
+void drawInfoWifiNotice(netlink::InfoWifiProfile profile);
 // Funktest-Ansicht (Rolle RANGE): Signalstaerke in dBm mit Ampelfarbe
 void drawRange(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
 // Aktualisiert nur das Zeitfeld (laufende Uhr), ohne das ganze Bild zu uebertragen.

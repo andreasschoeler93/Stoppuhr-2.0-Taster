@@ -1,4 +1,4 @@
-# Taster – Firmware (v0.24.7)
+# Taster – Firmware (v0.24.8)
 
 Firmware für den Seeed XIAO ESP32-S3 (PlatformIO, Arduino-Framework). Der Taster misst den Zeitpunkt eines Tastendrucks
 auf die Mikrosekunde, schickt ihn per WLAN an den Pi (Repository `Stoppuhr`) und zeigt je nach Rolle Start, Bahn oder die Zuordnung an.
@@ -81,7 +81,10 @@ Pi-Versionen ohne diese Einstellung lassen die Töne beim Start eingeschaltet.
 ### Zwei Netze (Koffer und Bad, ab v0.10.0)
 
 Mit `SECRET_WIFI2_*` kennt der Taster ein zweites WLAN. Ohne Rolle ist er im Koffer-WLAN, mit Wettkampfrolle (oder in Bereitschaft) wechselt er sofort
-ins Bad-WLAN, auch wenn es gerade nicht erreichbar ist. Der Info-Taster bleibt immer im Koffer-WLAN. Zurück geht ein Wettkampftaster nur, wenn die Rolle entzogen oder der Wettkampf beendet wird.
+ins Bad-WLAN, auch wenn es gerade nicht erreichbar ist. Der Info-Taster bleibt standardmaessig im Koffer-WLAN. Bei der Info-Rolle wechselt ein Halten
+des Tasters fuer 10 Sekunden zwischen Koffer- und Bad-WLAN; die Auswahl bleibt nach einem Neustart erhalten. Ein Druck unter 2 Sekunden wechselt
+weiterhin die Anzeigeseite, 2 bis unter 10 Sekunden bestaetigen beim Loslassen aktive Warnungen. Nach einer Zuweisung zu einer anderen Rolle gilt
+wieder die automatische WLAN-Auswahl.
 Bleibt `SECRET_WIFI2_SSID` leer, gibt es nur ein Netz. Aufbau der Pis: `deploy/zwei-pi/README.md` im Stoppuhr-Repository.
 
 ### WLAN-Daten vom Pi ändern (ab v0.12.0)
@@ -104,7 +107,7 @@ Ohne Rolle zeigt der Taster die Zuordnung (Akku-Prozent und Buchstabe, untere Le
 
 - **Start** (rot): Kopfzeile „Start“ / „Lauf N“, darunter alle Bahnen des Laufs (links Ziffer, rechts Zeit; `--:--,--` solange die Bahn wartet).
 - **Bahn N**: blau = bereit, grün = läuft, grau = gestoppt oder ohne Startkarte; Name, Disziplin, letzte Zeit. Gestoppte Zeiten stehen in Gelb.
-- **Info** (ab v0.24.0, Anzeigeupdates ab v0.24.1/Pi v0.45.2): auf der ersten Pi-Seite zuweisbar und immer im Koffer-WLAN. Kurzes Drücken wechselt zwischen Laufstatus und Vitaldaten beider Pis. Die Statusseite zeigt die Laufzeit groß und die Bahnen farbig (läuft, fertig, bereit oder frei); ab v0.24.3 wird die laufende Zeit flüssiger und nur im Zeitfeld aktualisiert. Ab v0.24.4 bleibt auch die untere Statusleiste bei Messwertänderungen in der zur Ansicht passenden Farbe. Ab v0.24.5 entfallen die Hinweise zum kurzen Tastendruck am unteren Rand. Aktive rote und gelbe Meldungen erscheinen automatisch als Popup und bleiben bis zum Quittieren sichtbar; zwei Sekunden Halten quittiert alle aktuell aktiven Meldungen.
+- **Info** (ab v0.24.0, Anzeigeupdates ab v0.24.1/Pi v0.45.2): auf der ersten Pi-Seite zuweisbar. Kurzes Drücken wechselt zwischen Laufstatus und Vitaldaten beider Pis. Die Statusseite zeigt die Laufzeit groß und die Bahnen farbig (läuft, fertig, bereit oder frei); ab v0.24.3 wird die laufende Zeit flüssiger und nur im Zeitfeld aktualisiert. Ab v0.24.4 bleibt auch die untere Statusleiste bei Messwertänderungen in der zur Ansicht passenden Farbe. Ab v0.24.5 entfallen die Hinweise zum kurzen Tastendruck am unteren Rand. Aktive rote und gelbe Meldungen erscheinen automatisch als Popup und bleiben bis zum Quittieren sichtbar; ab v0.24.8 quittiert ein Halten von 2 bis unter 10 Sekunden beim Loslassen aktive Meldungen, ein Halten von mindestens 10 Sekunden wechselt zwischen Koffer- und Bad-WLAN.
 
 Online zeigt die Bahn die Stoppzeit in Gelb, sobald sie vom Pi gemeldet wird. So wird bei einem wegen der
 Stopp-Sperre ignorierten Druck keine falsche Stoppzeit angezeigt; die Anzeige kann sich um die Netzwerk- und

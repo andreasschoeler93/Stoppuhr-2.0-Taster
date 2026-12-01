@@ -16,6 +16,7 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.24.8 | 2026-12-01 | 0.45.7 | Info-Taster: 10 Sekunden Halten wechseln dauerhaft zwischen Koffer- und Bad-WLAN; Halten von 2 bis unter 10 Sekunden quittiert Meldungen erst beim Loslassen. |
 | v0.24.7 | 2026-11-30 | 0.45.7 | HTTP-4xx-abgelehnte Trigger bleiben zur Prüfung gepuffert, blockieren aber nicht mehr die Zustellung späterer Tastendrücke. |
 | v0.24.6 | 2026-11-30 | 0.45.7 | Alle Tasteranzeigen nutzen HTTP-Long-Polling für sofortige Laufstatus-Updates statt bis zu zwei Sekunden auf die nächste Abfrage zu warten. |
 | v0.24.5 | 2026-11-30 | 0.45.2 | Info-Taster: die unteren Hinweise „Kurz: weiter“ und „Kurz: Status“ entfernt. |

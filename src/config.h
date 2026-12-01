@@ -37,7 +37,7 @@
 // Versionsschema: MAJOR.MINOR.PATCH (siehe README)
 #define FW_VERSION_MAJOR 0
 #define FW_VERSION_MINOR 24
-#define FW_VERSION_PATCH 7
+#define FW_VERSION_PATCH 8
 #define FW_STR_(x) #x
 #define FW_STR(x) FW_STR_(x)
 #define FW_VERSION "v" FW_STR(FW_VERSION_MAJOR) "." FW_STR(FW_VERSION_MINOR) "." FW_STR(FW_VERSION_PATCH)
@@ -120,7 +120,6 @@ struct Layout {
 
 struct Timing {
   static constexpr uint32_t DEBOUNCE_MS = 40;
-  static constexpr uint32_t INFO_ACK_LONG_PRESS_MS = 2000;
   static constexpr uint32_t STARTER_LONG_PRESS_MS = 5000;
   static constexpr uint32_t STARTER_HOLD_WARNING_MS = 1000;
   // So lange zeigt die Bahn die selbst gemessene Stoppzeit, bis der Server sie bestaetigt

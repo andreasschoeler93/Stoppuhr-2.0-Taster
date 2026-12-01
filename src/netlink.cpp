@@ -15,6 +15,7 @@
 #include "button.h"
 #include "device_log.h"
 #include "measurements.h"
+#include "wifi_profile.h"
 
 namespace netlink {
 namespace {
@@ -58,6 +59,9 @@ portMUX_TYPE roleMux = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE infoAckMux = portMUX_INITIALIZER_UNLOCKED;
 bool infoAckRequested = false;
 InfoAckResult infoAckResultState;
+portMUX_TYPE infoWifiMux = portMUX_INITIALIZER_UNLOCKED;
+bool infoWifiManualOverride = false;
+bool infoWifiManualBad = false;
 // Pi-Adresse einmal aufloesen und merken: ein Namensabruf pro Anfrage kostete teils Sekunden.
 volatile uint32_t piIp = 0;
 volatile bool pollNow = false;
@@ -106,6 +110,45 @@ portMUX_TYPE pendMux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t ackVer = 0;  // zuletzt empfangene WLAN-Fassung, wird als "wv" gemeldet
 
 void jsonStr(const String& s, const char* key, char* out, size_t size);
+
+bool manualInfoWifiEnabled() {
+  portENTER_CRITICAL(&infoWifiMux);
+  const bool enabled = infoWifiManualOverride;
+  portEXIT_CRITICAL(&infoWifiMux);
+  return enabled;
+}
+
+void loadInfoWifiSelection() {
+  Preferences p;
+  if (!p.begin("info", false)) return;
+  const bool enabled = p.getBool("manual", false);
+  const bool bad = p.getBool("bad", false);
+  p.end();
+  portENTER_CRITICAL(&infoWifiMux);
+  infoWifiManualOverride = enabled;
+  infoWifiManualBad = bad;
+  portEXIT_CRITICAL(&infoWifiMux);
+}
+
+void clearInfoWifiOverride() {
+  if (!manualInfoWifiEnabled()) return;
+  Preferences p;
+  if (!p.begin("info", false)) {
+    device_log::addf("info wifi override reset failed: storage");
+    return;
+  }
+  const bool badSaved = p.putBool("bad", false) != 0;
+  const bool modeSaved = badSaved && p.putBool("manual", false) != 0;
+  p.end();
+  if (!modeSaved) {
+    device_log::addf("info wifi override reset failed: storage");
+    return;
+  }
+  portENTER_CRITICAL(&infoWifiMux);
+  infoWifiManualOverride = false;
+  infoWifiManualBad = false;
+  portEXIT_CRITICAL(&infoWifiMux);
+}
 
 void onSntpTimeSync(struct timeval*) {
   lastSntpSyncMs = millis();
@@ -170,6 +213,7 @@ void loadCreds() {
     p.getString("npass2", pend.pass2, sizeof(pend.pass2));
   }
   p.end();
+  loadInfoWifiSelection();
 }
 
 // Neue WLAN-Daten aus der Anzeigeantwort des Pi vormerken und die Fassung bestaetigen.
@@ -651,6 +695,7 @@ uint8_t pollDisplay() {
     }
   }
   r.recvMs = millis();
+  if (r.role != RoleInfo::INFO && r.role != RoleInfo::NONE) clearInfoWifiOverride();
 
   // Neue WLAN-Daten vom Pi (Fassung = Zeitstempel); wird ueber "wv" in den Vitaldaten bestaetigt
   const char* wifiVerText = jsonValue(body, "wifi_ver");
@@ -786,16 +831,21 @@ DeliveryResult deliver(const Event& e) {
 // Zweites WLAN (Bad) ist nur aktiv, wenn eine SSID dafuer konfiguriert ist.
 bool badWifiConfigured() { return creds.ssid2[0] != '\0'; }
 
-// Taster mit Rolle oder in Bereitschaft (Tausch vorgemerkt) gehoeren ins Bad-WLAN,
-// alle anderen ins Koffer-WLAN. Das gilt auch, wenn das Bad-WLAN gerade nicht erreichbar ist.
+// Taster mit Rolle oder in Bereitschaft gehoeren ins Bad-WLAN; der Info-Taster kann
+// seine Auswahl manuell festhalten, auch wenn nach dem WLAN-Wechsel keine Rolle abrufbar ist.
 bool wantBadWifi() {
-  if (!badWifiConfigured()) return false;
   portENTER_CRITICAL(&roleMux);
-  bool want = roleValid &&
-      ((roleState.role != RoleInfo::NONE && roleState.role != RoleInfo::INFO) ||
-       roleState.pendingLane != 0);
+  const bool valid = roleValid;
+  const bool info = roleState.role == RoleInfo::INFO;
+  const bool noRole = roleState.role == RoleInfo::NONE;
+  const bool pending = roleState.pendingLane != 0;
   portEXIT_CRITICAL(&roleMux);
-  return want;
+  portENTER_CRITICAL(&infoWifiMux);
+  const bool manual = infoWifiManualOverride;
+  const bool manualBad = infoWifiManualBad;
+  portEXIT_CRITICAL(&infoWifiMux);
+  return wifi_profile::wantBadWifi(badWifiConfigured(), manual, manualBad,
+                                   valid, info, noRole, pending);
 }
 
 void connectProfile(bool bad, bool usePending) {
@@ -823,6 +873,8 @@ void netTask(void*) {
       // Rollenwechsel: sofort ins passende WLAN, auch wenn es noch nicht erreichbar ist
       onBadWifi = wantBad;
       reregisterNow = true;
+      piIp = 0;
+      pollNow = true;
       lastWifiTryMs = millis();
       tryPending = false;
       failedTries = 0;
@@ -1225,6 +1277,39 @@ bool requestInfoAcknowledge() {
   portEXIT_CRITICAL(&infoAckMux);
   return true;
 }
+
+InfoWifiProfile toggleInfoWifi() {
+  if (!badWifiConfigured()) {
+    device_log::addf("info wifi switch failed: Bad WLAN not configured");
+    return InfoWifiProfile::BAD_NOT_CONFIGURED;
+  }
+
+  portENTER_CRITICAL(&infoWifiMux);
+  const bool nextBad = !infoWifiManualBad;
+  portEXIT_CRITICAL(&infoWifiMux);
+
+  Preferences p;
+  if (!p.begin("info", false)) {
+    device_log::addf("info wifi switch failed: preference storage");
+    return InfoWifiProfile::SAVE_FAILED;
+  }
+  const bool badSaved = p.putBool("bad", nextBad) != 0;
+  const bool modeSaved = badSaved && p.putBool("manual", true) != 0;
+  p.end();
+  if (!modeSaved) {
+    device_log::addf("info wifi switch failed: preference storage");
+    return InfoWifiProfile::SAVE_FAILED;
+  }
+
+  portENTER_CRITICAL(&infoWifiMux);
+  infoWifiManualOverride = true;
+  infoWifiManualBad = nextBad;
+  portEXIT_CRITICAL(&infoWifiMux);
+  device_log::addf("info wifi selection=%s", nextBad ? "bad" : "koffer");
+  return nextBad ? InfoWifiProfile::BAD : InfoWifiProfile::KOFFER;
+}
+
+bool infoWifiOverrideActive() { return manualInfoWifiEnabled(); }
 
 InfoAckResult infoAcknowledgeResult() {
   portENTER_CRITICAL(&infoAckMux);

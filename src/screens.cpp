@@ -735,6 +735,32 @@ void drawInfoClock(const netlink::RoleInfo& ri) {
   display::flushRows(timeTop, timeHeight);
 }
 
+void drawInfoWifiNotice(netlink::InfoWifiProfile profile) {
+  if (!display::ready()) return;
+  GFXcanvas16& c = display::canvas();
+  c.fillScreen(cfg::rgb565(15, 35, 70));
+  c.setFont(&FreeSans12pt7b);
+  c.setTextColor(cfg::Colors::WHITE);
+  printCentered("WLAN", 92);
+
+  const char* title = profile == netlink::InfoWifiProfile::BAD ? "Wechsel zu Bad"
+                    : profile == netlink::InfoWifiProfile::KOFFER ? "Wechsel zu Koffer"
+                    : profile == netlink::InfoWifiProfile::BAD_NOT_CONFIGURED ? "Bad-WLAN fehlt"
+                    : "Speichern fehlgeschlagen";
+  c.setFont(&FreeSans12pt7b);
+  c.setTextColor(profile == netlink::InfoWifiProfile::BAD_NOT_CONFIGURED ||
+                         profile == netlink::InfoWifiProfile::SAVE_FAILED
+                     ? cfg::rgb565(255, 140, 110) : cfg::rgb565(120, 255, 150));
+  printCentered(title, 148);
+  c.setFont(&FreeSans9pt7b);
+  c.setTextColor(cfg::Colors::GREY);
+  printCentered(profile == netlink::InfoWifiProfile::BAD ||
+                        profile == netlink::InfoWifiProfile::KOFFER
+                    ? "Verbinde mit dem WLAN..."
+                    : "Einstellung nicht geaendert", 190);
+  display::flush();
+}
+
 void drawRoleClock(const netlink::RoleInfo& ri) {
   if (!display::ready()) return;
   if (ri.offline) {
