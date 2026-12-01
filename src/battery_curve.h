@@ -46,4 +46,9 @@ constexpr uint8_t displayPercent(float voltage, uint16_t zeroMv = 3300, uint16_t
   return percent < 100 ? percent : 99;
 }
 
+constexpr uint8_t displayBars(uint8_t percent) {
+  if (percent > 100) percent = 100;
+  return percent == 0 ? 0 : static_cast<uint8_t>((percent - 1) / 25 + 1);
+}
+
 }  // namespace battery

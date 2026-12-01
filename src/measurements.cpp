@@ -37,17 +37,6 @@ struct BatteryReading {
   bool valid;
 };
 
-uint8_t vbatToLevel0to4(float voltage, uint16_t zeroMv, uint16_t fullMv) {
-  if (!isfinite(voltage)) return 0;
-  if (voltage >= fullMv / 1000.0f) return 4;
-  voltage = battery::displayCurveVoltage(voltage, zeroMv, fullMv);
-  if (voltage >= 4.00f) return 4;
-  if (voltage >= 3.90f) return 3;
-  if (voltage >= 3.75f) return 2;
-  if (voltage >= 3.60f) return 1;
-  return 0;
-}
-
 BatteryReading readBatteryVoltage() {
   digitalWrite(cfg::Pins::MEAS_EN, HIGH);
   delay(cfg::Timing::VBAT_SETTLE_MS);
@@ -98,11 +87,11 @@ uint8_t pollBattery() {
     lastZeroMv = zeroMv;
     lastFullMv = fullMv;
   }
-  uint8_t newLevel = vbatToLevel0to4(newVbat, zeroMv, fullMv);
   uint8_t rawPercent = reading.valid ? battery::protectionPercent(newVbat) : 0;
   uint8_t displayPercent = reading.valid ? battery::displayPercent(newVbat, zeroMv, fullMv) : 0;
   if (!reading.valid) batteryMedian.clear();
   uint8_t newPercent = reading.valid ? batteryMedian.add(displayPercent) : displayPercent;
+  uint8_t newLevel = battery::displayBars(newPercent);
   bool changed = isfinite(newVbat) != isfinite(g.vbat)
     || newPercent != g.vbatPercent
     || newLevel != g.vbatLevel;
