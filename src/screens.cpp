@@ -281,7 +281,7 @@ void drawTime(const netlink::RoleInfo& ri, uint16_t bg) {
 // Starter: alle Bahnen untereinander, links Ziffer, rechts Zeit.
 void drawLaneList(const netlink::RoleInfo& ri, uint16_t bg) {
   GFXcanvas16& c = display::canvas();
-  const int top = cfg::Layout::STARTER_LIST_TOP;
+  const int top = ri.offline ? 82 : cfg::Layout::STARTER_LIST_TOP;
   const int h = cfg::Layout::STARTER_LIST_BOTTOM - top;
   c.fillRect(0, top, cfg::Screen::W, h, bg);
   if (ri.laneCount == 0) {
@@ -327,6 +327,14 @@ uint16_t offlineBg(const netlink::RoleInfo& ri) {
   }
 }
 
+void drawOfflineMessage(int firstBaseline) {
+  GFXcanvas16& c = display::canvas();
+  c.setFont(&FreeSans9pt7b);
+  c.setTextColor(cfg::Colors::SUB);
+  printCentered("Keine Serververbindung", firstBaseline);
+  printCentered("Zeiten folgen spaeter", firstBaseline + 20);
+}
+
 // Pi nicht erreichbar: schlichte Stoppuhr (Rolle links, "Offline" rechts), die Zeiten werden spaeter nachgetragen.
 void drawOfflineRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m) {
   GFXcanvas16& c = display::canvas();
@@ -347,6 +355,7 @@ void drawOfflineRole(const netlink::RoleInfo& ri, char letter, const measure::Da
   c.print("Offline");
 
   if (ri.role == netlink::RoleInfo::FINISH || (ri.role == netlink::RoleInfo::STARTER && ri.combo)) {
+    drawOfflineMessage(54);
     drawLaneList(ri, bg);
     display::renderBottomBar(bg, letter, m);
     return;
@@ -360,19 +369,13 @@ void drawOfflineRole(const netlink::RoleInfo& ri, char letter, const measure::Da
     c.setFont(&FreeSans12pt7b);
     c.setTextColor(cfg::Colors::WHITE);
     printCentered(s, cfg::Layout::ROLE_NAME_Y);
-    c.setFont(&FreeSans9pt7b);
-    c.setTextColor(cfg::Colors::SUB);
-    printCentered(ri.state == netlink::RoleInfo::RUNNING ? "Start gesendet, Pi offline" : "Pi offline, Start zaehlt",
-                  cfg::Layout::ROLE_DISCIPLINE_Y);
+    drawOfflineMessage(cfg::Layout::ROLE_DISCIPLINE_Y + 4);
     display::renderBottomBar(bg, letter, m);
     return;
   } else {
     drawTime(ri, bg);
   }
-  c.setFont(&FreeSans9pt7b);
-  c.setTextColor(cfg::Colors::SUB);
-  printCentered("Pi nicht erreichbar", cfg::Layout::ROLE_NAME_Y);
-  printCentered("Zeiten werden nachgetragen", cfg::Layout::ROLE_DISCIPLINE_Y);
+  drawOfflineMessage(cfg::Layout::ROLE_NAME_Y);
   display::renderBottomBar(bg, letter, m);
 }
 

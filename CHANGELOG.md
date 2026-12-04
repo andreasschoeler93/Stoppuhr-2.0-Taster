@@ -16,6 +16,7 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.24.10 | 2026-12-04 | 0.45.7 | Bei Serverausfall zeigen Start-, Bahn- und Zieleinlauf-Taster den Hinweis „Keine Serververbindung / Zeiten folgen spaeter“; Zeiten und Warnungen bleiben sichtbar. |
 | v0.24.9 | 2026-12-01 | 0.45.7 | Das Akkusymbol folgt dem geglätteten Prozentwert; vier Balken entsprechen 1–25, 26–50, 51–75 und 76–100 %. |
 | v0.24.8 | 2026-12-01 | 0.45.7 | Info-Taster: 10 Sekunden Halten wechseln dauerhaft zwischen Koffer- und Bad-WLAN; Halten von 2 bis unter 10 Sekunden quittiert Meldungen erst beim Loslassen. |
 | v0.24.7 | 2026-11-30 | 0.45.7 | HTTP-4xx-abgelehnte Trigger bleiben zur Prüfung gepuffert, blockieren aber nicht mehr die Zustellung späterer Tastendrücke. |

@@ -115,6 +115,10 @@ Abfragezeit verzögern. Der Tastendruck selbst wird weiterhin sofort gesendet.
 Die laufende Uhr rechnet lokal weiter und überträgt nur das Zeitfeld. Namen und Disziplinen unterstützen deutsche Umlaute (UTF-8 vom Pi).
 „Wettkampf beenden“ im Pi sendet einen befristeten Abschaltbefehl; der Taster trennt dann die Selbsthaltung (GPIO44) und schaltet sich aus.
 
+Ist der Server nicht erreichbar, zeigen Start-, Bahn- und Zieleinlauf-Taster ab v0.24.10 einen verständlichen Hinweis;
+angenommene Ereignisse werden gepuffert und nach Wiederherstellung der Verbindung erneut gesendet. Die lokalen Zeiten
+bleiben sichtbar. Die Hinweise zu Pufferüberlauf, abgelehnten Ereignissen und Stromverlust unten gelten weiterhin.
+
 Bei einem Akkustand unterhalb der Warnschwelle (Standard 10 %, einstellbar, 0 = aus) blinkt die Prozentanzeige bzw. das Akkusymbol und der Taster piept regelmäßig weiter, ohne die Tastenfunktion einzuschränken.
 Ab v0.24.2 schaltet sich der Taster unabhängig davon bei oder unter der kritischen Spannung (Standard 3,30 V) nach mindestens 15 s über die Selbsthaltung aus. 0 V deaktiviert die automatische Abschaltung.
 
