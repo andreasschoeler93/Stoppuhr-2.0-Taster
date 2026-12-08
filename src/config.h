@@ -36,8 +36,8 @@
 
 // Versionsschema: MAJOR.MINOR.PATCH (siehe README)
 #define FW_VERSION_MAJOR 0
-#define FW_VERSION_MINOR 24
-#define FW_VERSION_PATCH 7
+#define FW_VERSION_MINOR 25
+#define FW_VERSION_PATCH 1
 #define FW_STR_(x) #x
 #define FW_STR(x) FW_STR_(x)
 #define FW_VERSION "v" FW_STR(FW_VERSION_MAJOR) "." FW_STR(FW_VERSION_MINOR) "." FW_STR(FW_VERSION_PATCH)
@@ -120,6 +120,11 @@ struct Layout {
 
 struct Timing {
   static constexpr uint32_t DEBOUNCE_MS = 40;
+  static constexpr uint32_t FUNCTION_SELECT_MS = 2000;
+  static constexpr uint32_t FUNCTION_CONFIRM_MS = 5000;
+  static constexpr uint32_t WIFI_TRIPLE_CLICK_WINDOW_MS = 800;
+  static constexpr uint32_t RELEASE_NOTICE_MS = 10000;
+  static constexpr uint32_t FUNCTION_HOLD_FEEDBACK_MS = 1000;
   static constexpr uint32_t INFO_ACK_LONG_PRESS_MS = 2000;
   static constexpr uint32_t STARTER_LONG_PRESS_MS = 5000;
   static constexpr uint32_t STARTER_HOLD_WARNING_MS = 1000;
@@ -155,6 +160,7 @@ struct Timing {
 
 // Schnittstelle zum Pi (nur internes WLAN/LAN, siehe README "Taster <-> Pi Schnittstelle")
 struct Net {
+  static constexpr uint8_t MODE_PROTOCOL_VERSION = 1;
   // Das WLAN des Pi ist versteckt und passwortgeschuetzt (Werte aus secrets.h)
   static constexpr const char* WIFI_SSID = SECRET_WIFI_SSID;
   static constexpr const char* WIFI_PASS = SECRET_WIFI_PASS;

@@ -12,6 +12,7 @@ void dull();
 void lowBattery();
 // Lauf abgebrochen: drei lange Pieptoene
 void abortRun();
+void releaseNotice();
 // Abschaltwarnung und letzter Countdown-Ton; auch bei deaktivierten Bedientoenen aktiv.
 void shutdownWarning();
 void shutdownCountdown();

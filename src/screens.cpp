@@ -281,7 +281,7 @@ void drawTime(const netlink::RoleInfo& ri, uint16_t bg) {
 // Starter: alle Bahnen untereinander, links Ziffer, rechts Zeit.
 void drawLaneList(const netlink::RoleInfo& ri, uint16_t bg) {
   GFXcanvas16& c = display::canvas();
-  const int top = cfg::Layout::STARTER_LIST_TOP;
+  const int top = ri.offline ? 82 : cfg::Layout::STARTER_LIST_TOP;
   const int h = cfg::Layout::STARTER_LIST_BOTTOM - top;
   c.fillRect(0, top, cfg::Screen::W, h, bg);
   if (ri.laneCount == 0) {
@@ -327,6 +327,17 @@ uint16_t offlineBg(const netlink::RoleInfo& ri) {
   }
 }
 
+void drawOfflineMessage(int firstBaseline) {
+  GFXcanvas16& c = display::canvas();
+  c.setFont(&FreeSans9pt7b);
+  c.setTextColor(cfg::Colors::SUB);
+  const char* status = !netlink::wifiConnected() ? "WLAN-Verbindung getrennt"
+                      : netlink::piReachable() ? "Pi antwortet, Statusfehler"
+                                               : "Pi nicht erreichbar";
+  printCentered(status, firstBaseline);
+  printCentered("Zeiten folgen spaeter", firstBaseline + 20);
+}
+
 // Pi nicht erreichbar: schlichte Stoppuhr (Rolle links, "Offline" rechts), die Zeiten werden spaeter nachgetragen.
 void drawOfflineRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m) {
   GFXcanvas16& c = display::canvas();
@@ -342,11 +353,14 @@ void drawOfflineRole(const netlink::RoleInfo& ri, char letter, const measure::Da
   c.print(head);
   int16_t xb, yb;
   uint16_t w, h;
-  c.getTextBounds("Offline", 0, 0, &xb, &yb, &w, &h);
+  const char* status = ri.demoMode ? "DEMO/offline" : "Offline";
+  c.setFont(ri.demoMode ? &FreeSans9pt7b : &FreeSans12pt7b);
+  c.getTextBounds(status, 0, 0, &xb, &yb, &w, &h);
   c.setCursor(cfg::Screen::W - cfg::Screen::SAFE - (int)w, cfg::Layout::ROLE_HEADER_Y);
-  c.print("Offline");
+  c.print(status);
 
   if (ri.role == netlink::RoleInfo::FINISH || (ri.role == netlink::RoleInfo::STARTER && ri.combo)) {
+    drawOfflineMessage(54);
     drawLaneList(ri, bg);
     display::renderBottomBar(bg, letter, m);
     return;
@@ -360,19 +374,13 @@ void drawOfflineRole(const netlink::RoleInfo& ri, char letter, const measure::Da
     c.setFont(&FreeSans12pt7b);
     c.setTextColor(cfg::Colors::WHITE);
     printCentered(s, cfg::Layout::ROLE_NAME_Y);
-    c.setFont(&FreeSans9pt7b);
-    c.setTextColor(cfg::Colors::SUB);
-    printCentered(ri.state == netlink::RoleInfo::RUNNING ? "Start gesendet, Pi offline" : "Pi offline, Start zaehlt",
-                  cfg::Layout::ROLE_DISCIPLINE_Y);
+    drawOfflineMessage(cfg::Layout::ROLE_DISCIPLINE_Y + 4);
     display::renderBottomBar(bg, letter, m);
     return;
   } else {
     drawTime(ri, bg);
   }
-  c.setFont(&FreeSans9pt7b);
-  c.setTextColor(cfg::Colors::SUB);
-  printCentered("Pi nicht erreichbar", cfg::Layout::ROLE_NAME_Y);
-  printCentered("Zeiten werden nachgetragen", cfg::Layout::ROLE_DISCIPLINE_Y);
+  drawOfflineMessage(cfg::Layout::ROLE_NAME_Y);
   display::renderBottomBar(bg, letter, m);
 }
 
@@ -397,6 +405,11 @@ void drawRange(const netlink::RoleInfo& ri, char letter, const measure::Data& m)
   c.setFont(&FreeSans12pt7b);
   c.setCursor(cfg::Screen::SAFE, cfg::Layout::ROLE_HEADER_Y);
   c.print("Funktest");
+  if (ri.demoMode) {
+    c.setFont(&FreeSans9pt7b);
+    c.setTextColor(cfg::rgb565(255, 190, 60));
+    printCentered("DEMOMODUS", 242);
+  }
 
   char text[16];
   if (online) snprintf(text, sizeof(text), "%d", rssi);
@@ -512,7 +525,8 @@ void drawUpdate(uint8_t percent) {
   display::flush();
 }
 
-uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane) {
+uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane,
+                    const char* selection, bool demoMode) {
   if (!display::ready()) return cfg::Colors::PREP_BG;
 
   GFXcanvas16& c = display::canvas();
@@ -535,19 +549,32 @@ uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane) {
   printCentered(letterText, cfg::Layout::ASSIGN_LETTER_BASELINE_Y);
 
   c.setFont(&FreeSans9pt7b);
-  c.setTextColor(cfg::Colors::GREY);
+  if (demoMode) {
+    c.setTextColor(cfg::rgb565(255, 190, 60));
+    printCentered("DEMOMODUS", 188);
+  }
+  if (pendingLane == 0) {
+    c.setTextColor(cfg::Colors::WHITE);
+    char selected[40];
+    snprintf(selected, sizeof(selected), "Auswahl: %s", selection ? selection : "Start");
+    printCentered(selected, 206);
+    c.setTextColor(cfg::Colors::GREY);
+    printCentered("2 s: Funktion wechseln", 222);
+    printCentered("5 s: Auswahl vormerken", 238);
+    printCentered("3x kurz: WLAN wechseln", 254);
+  }
   if (pendingLane != 0) {
     // Bereitschaft: Tausch wartet auf den ersten Tastendruck vor Ort
     char hint[24];
     if (pendingLane == netlink::RoleInfo::PENDING_STARTER) snprintf(hint, sizeof(hint), "Bereit: Start");
     else if (pendingLane == netlink::RoleInfo::PENDING_FINISH) snprintf(hint, sizeof(hint), "Bereit: Ziel");
+    else if (pendingLane == netlink::RoleInfo::PENDING_INFO) snprintf(hint, sizeof(hint), "Bereit: Info");
     else snprintf(hint, sizeof(hint), "Bereit: Bahn %u", pendingLane);
     c.setTextColor(cfg::Colors::WHITE);
-    printCentered(hint, 204);
+    printCentered(hint, 216);
     c.setTextColor(cfg::Colors::GREY);
-    printCentered("Taste = Tausch", 228);
+    printCentered("Kurz = uebernehmen", 238);
   }
-
 #if VBAT_SCREEN_DEBUG
   char dbg[40];
   snprintf(dbg, sizeof(dbg), "Akku %.3f V", m.vbatCalc);
@@ -561,6 +588,78 @@ uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane) {
 
   display::renderBottomBar(bg, letter, m);
   return bg;
+}
+
+void drawFunctionSelection(char letter, const measure::Data& m, const char* function,
+                           uint32_t heldMs, const char* status, bool demoMode) {
+  if (!display::ready()) return;
+  GFXcanvas16& c = display::canvas();
+  const bool batteryKnown = isfinite(m.vbat);
+  const uint16_t bg = batteryKnown ? bgFromPercent(m.vbatPercent) : cfg::Colors::PREP_BG;
+  c.fillScreen(bg);
+  c.setTextColor(cfg::Colors::WHITE);
+
+  c.setFont(&FreeSans12pt7b);
+  char percent[8];
+  if (batteryKnown) snprintf(percent, sizeof(percent), "%u%%", m.vbatPercent);
+  else snprintf(percent, sizeof(percent), "--%%");
+  printCentered(percent, cfg::Layout::ASSIGN_PCT_BASELINE_Y);
+
+  c.setFont(&FreeSans24pt7b);
+  const char letterText[] = {letter, '\0'};
+  printCentered(letterText, cfg::Layout::ASSIGN_LETTER_BASELINE_Y);
+
+  c.setFont(&FreeSans9pt7b);
+  c.setTextColor(demoMode ? cfg::rgb565(255, 190, 60) : cfg::Colors::WHITE);
+  printCentered(demoMode ? "DEMOMODUS" : "FUNKTION ZUWEISEN", 190);
+  c.setFont(&FreeSans12pt7b);
+  c.setTextColor(cfg::Colors::WHITE);
+  printCentered(function, 216);
+  c.setFont(&FreeSans9pt7b);
+  c.setTextColor(cfg::Colors::GREY);
+  printCentered(status, 238);
+  const int barX = cfg::Screen::SAFE + 4;
+  const int barW = cfg::Screen::W - 2 * barX;
+  c.drawRect(barX, 248, barW, 8, cfg::Colors::WHITE);
+  const uint32_t progress = heldMs >= cfg::Timing::FUNCTION_CONFIRM_MS
+      ? cfg::Timing::FUNCTION_CONFIRM_MS : heldMs;
+  c.fillRect(barX + 1, 250,
+             (barW - 2) * progress / cfg::Timing::FUNCTION_CONFIRM_MS, 4,
+             cfg::Colors::TIME_STOPPED);
+  display::renderBottomBar(bg, letter, m);
+}
+
+void drawWifiSwitch(char letter, const measure::Data& m, bool badProfile, bool configured) {
+  if (!display::ready()) return;
+  GFXcanvas16& c = display::canvas();
+  const uint16_t bg = cfg::Colors::SPLASH;
+  c.fillScreen(bg);
+  c.setTextColor(configured ? cfg::Colors::WHITE : cfg::rgb565(255, 120, 100));
+  c.setFont(&FreeSans12pt7b);
+  printCentered(configured ? "WLAN gewechselt" : "WLAN nicht konfiguriert", 112);
+  c.setFont(&FreeSans24pt7b);
+  printCentered(configured ? (badProfile ? "Bad" : "Koffer") : "—", 170);
+  c.setFont(&FreeSans9pt7b);
+  c.setTextColor(cfg::Colors::GREY);
+  printCentered("Nur Profilwechsel, keine Zeitnahme", 218);
+  display::renderBottomBar(bg, letter, m);
+}
+
+void drawReleaseNotice() {
+  if (!display::ready()) return;
+  GFXcanvas16& c = display::canvas();
+  c.fillScreen(cfg::rgb565(90, 8, 8));
+  c.setTextColor(cfg::rgb565(255, 220, 80));
+  c.setFont(&FreeSans12pt7b);
+  printCentered("ACHTUNG", 76);
+  c.setTextColor(cfg::Colors::WHITE);
+  c.setFont(&FreeSans12pt7b);
+  printCentered("WETTKAMPF", 126);
+  printCentered("FREIGEGEBEN", 158);
+  c.setTextColor(cfg::rgb565(150, 255, 150));
+  c.setFont(&FreeSans9pt7b);
+  printCentered("ZEITMESSUNG AKTIV", 208);
+  display::flush();
 }
 
 void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m) {
@@ -590,7 +689,8 @@ void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m) 
   c.setCursor(cfg::Screen::SAFE, cfg::Layout::ROLE_HEADER_Y);
   c.print(head);
   char run[20];
-  if (ri.attempt > 1) snprintf(run, sizeof(run), "Lauf %u/%u", ri.run, ri.attempt);
+  if (ri.demoMode) snprintf(run, sizeof(run), "Demo %u", ri.demoRound);
+  else if (ri.attempt > 1) snprintf(run, sizeof(run), "Lauf %u/%u", ri.run, ri.attempt);
   else snprintf(run, sizeof(run), "Lauf %u", ri.run);
   int16_t xb, yb;
   uint16_t w, h;
@@ -638,6 +738,10 @@ void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m) 
   display::renderBottomBar(bg, letter, m);
 }
 
+void drawRoleBottomBar(const netlink::RoleInfo& ri, char letter, const measure::Data& m) {
+  display::renderBottomBar(ri.offline ? offlineBg(ri) : roleBg(ri), letter, m);
+}
+
 void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
               uint8_t page, uint8_t alertIndex, bool piOnline,
               netlink::InfoAckResult ack) {
@@ -654,8 +758,9 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
   c.setCursor(cfg::Screen::SAFE, cfg::Layout::ROLE_HEADER_Y);
   c.print("Info");
   c.setFont(&FreeSans9pt7b);
-  const char* connection = piOnline ? "Pi online" : "Pi offline";
-  c.setTextColor(piOnline ? cfg::Colors::GREY : cfg::rgb565(255, 100, 80));
+  const char* connection = ri.demoMode ? "DEMOMODUS" : piOnline ? "Pi online" : "Pi offline";
+  c.setTextColor(ri.demoMode ? cfg::rgb565(255, 190, 60)
+                             : piOnline ? cfg::Colors::GREY : cfg::rgb565(255, 100, 80));
   int16_t xb, yb;
   uint16_t w, h;
   c.getTextBounds(connection, 0, 0, &xb, &yb, &w, &h);
@@ -695,7 +800,8 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
     printCentered(page == 0 ? "Status" : "Pi-Vitaldaten", 62);
     if (page == 0) {
       char run[32];
-      if (ri.attempt > 1) snprintf(run, sizeof(run), "Lauf %u / Versuch %u", ri.run, ri.attempt);
+      if (ri.demoMode) snprintf(run, sizeof(run), "Demolauf %u", ri.demoRound);
+      else if (ri.attempt > 1) snprintf(run, sizeof(run), "Lauf %u / Versuch %u", ri.run, ri.attempt);
       else snprintf(run, sizeof(run), "Lauf %u", ri.run);
       c.setFont(&FreeSans12pt7b);
       c.setTextColor(cfg::Colors::WHITE);
@@ -716,6 +822,11 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
     }
   }
 
+  if (ri.demoMode) {
+    c.setFont(&FreeSans9pt7b);
+    c.setTextColor(cfg::rgb565(255, 190, 60));
+    printCentered("DEMOMODUS", 248);
+  }
   display::renderBottomBar(showAlert ? alertBg : bg, letter, m);
 }
 

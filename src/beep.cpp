@@ -18,11 +18,15 @@ constexpr uint16_t DUR_LOW_BATTERY_MS = 180;
 constexpr uint16_t FREQ_ABORT = 2400;
 constexpr uint16_t DUR_ABORT_MS = 450;
 constexpr uint16_t GAP_ABORT_MS = 200;
+constexpr uint16_t FREQ_RELEASE = 3000;
+constexpr uint16_t DUR_RELEASE_MS = 180;
 bool ok = false;
 std::atomic<bool> normalSounds{true};
 uint32_t offAt = 0;
 uint8_t abortLeft = 0;      // noch zu spielende Toene
 uint32_t abortNextAt = 0;   // Start des naechsten Tons
+uint8_t releaseLeft = 0;
+uint32_t releaseNextAt = 0;
 
 void play(uint16_t freq, uint16_t durMs) {
   if (!ok) return;
@@ -58,6 +62,11 @@ void abortRun() {
   abortNextAt = millis();
 }
 
+void releaseNotice() {
+  releaseLeft = 3;
+  releaseNextAt = millis();
+}
+
 void shutdownWarning() {
   abortLeft = 3;
   abortNextAt = millis();
@@ -66,6 +75,11 @@ void shutdownWarning() {
 void shutdownCountdown() { play(FREQ_ABORT, DUR_ABORT_MS); }
 
 void tick() {
+  if (releaseLeft && !offAt && (int32_t)(millis() - releaseNextAt) >= 0) {
+    play(FREQ_RELEASE, DUR_RELEASE_MS);
+    releaseLeft--;
+    releaseNextAt = millis() + DUR_RELEASE_MS + 120;
+  }
   if (abortLeft && !offAt && (int32_t)(millis() - abortNextAt) >= 0) {
     play(FREQ_ABORT, DUR_ABORT_MS);
     abortLeft--;

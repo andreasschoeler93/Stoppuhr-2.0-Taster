@@ -15,6 +15,7 @@
 #include "device_log.h"
 #include "display.h"
 #include "measurements.h"
+#include "manual_setup.h"
 #include "netlink.h"
 #include "press_gate.h"
 #include "power_button.h"
@@ -30,6 +31,11 @@ uint32_t lastClockMs = 0;
 uint32_t modeStartedMs = 0;
 char assignLetter = '?';
 uint16_t assignBg = cfg::Colors::PREP_BG;
+uint32_t lastFunctionDrawMs = 0;
+uint32_t lastAssignDrawMs = 0;
+bool functionScreenDrawn = false;
+char drawnReleaseNoticeId[40] = "";
+bool releaseNoticeDrawn = false;
 bool pendingButtonPress = false;
 bool longPressSent = false;
 bool pendingTriggered = false;
@@ -38,15 +44,16 @@ bool pendingSent = false;
 bool localShutdownRequested = false;
 uint8_t infoPage = 0;
 bool infoPressPending = false;
-bool infoLongPressHandled = false;
 int64_t infoPressUs = 0;
 int64_t abortNoticePressUs = 0;
 uint32_t abortNoticeAtMs = 0;
 netlink::AbortStatus lastAbortStatus = netlink::AbortStatus::NONE;
 uint8_t shownPending = 0;
 int64_t pendingPressUs = 0;
+button::PressEvent pendingPressEvent;
 PressGate pressGate;
-// Offline-Stoppuhr (Pi nicht erreichbar)
+manual_setup::Controller manualSetup;
+// Offline-Stoppuhr (kein gueltiger Anzeigestatus vom Pi)
 bool offActive = false;
 bool offRunning = false;
 int64_t offStartUs = 0;
@@ -59,8 +66,180 @@ bool offFinStarted = false;
 uint8_t offFinCount = 0;  // bereits gestoppte Uhren
 uint8_t offFinLanes = 0;
 int32_t offFinMs[netlink::RoleInfo::MAX_LANES] = {};
-int64_t finPress[8];
+button::PressEvent finPress[8];
 uint8_t finPressN = 0;
+
+struct LocalPreview {
+  bool active = false;
+  uint32_t baseSeq = 0;
+  uint32_t localSeq = 0;
+  int64_t pressUs = 0;
+  netlink::RoleInfo role;
+};
+
+LocalPreview localPreview;
+
+int32_t elapsedAtPress(const netlink::RoleInfo& ri, int64_t pressUs) {
+  int32_t elapsed = ri.elapsedMs + static_cast<int32_t>(millis() - ri.recvMs) -
+      static_cast<int32_t>((esp_timer_get_time() - pressUs) / 1000);
+  return elapsed > 0 ? elapsed : 0;
+}
+
+bool startLocalPreview(netlink::RoleInfo& ri) {
+  if (ri.state != netlink::RoleInfo::READY && ri.state != netlink::RoleInfo::STOPPED) {
+    return false;
+  }
+  ri.state = netlink::RoleInfo::RUNNING;
+  ri.elapsedMs = 0;
+  ri.timeMs = -1;
+  ri.recvMs = millis();
+  for (uint8_t i = 0; i < ri.laneCount; ++i) {
+    if (ri.lanes[i].state != netlink::RoleInfo::STOPPED &&
+        ri.lanes[i].state != netlink::RoleInfo::INACTIVE) {
+      ri.lanes[i].state = netlink::RoleInfo::RUNNING;
+      ri.lanes[i].ms = -1;
+    }
+  }
+  return true;
+}
+
+bool stopLocalPreview(netlink::RoleInfo& ri, int64_t pressUs) {
+  if (ri.state != netlink::RoleInfo::RUNNING) return false;
+  const int32_t elapsed = elapsedAtPress(ri, pressUs);
+  ri.state = netlink::RoleInfo::STOPPED;
+  ri.timeMs = elapsed;
+  ri.elapsedMs = 0;
+  ri.recvMs = millis();
+  if (ri.role == netlink::RoleInfo::STARTER && !ri.combo) {
+    for (uint8_t i = 0; i < ri.laneCount; ++i) {
+      if (ri.lanes[i].state == netlink::RoleInfo::RUNNING) {
+        ri.lanes[i].state = netlink::RoleInfo::INACTIVE;
+      }
+    }
+  }
+  return true;
+}
+
+bool recordLocalPress(const netlink::RoleInfo& source, int64_t pressUs) {
+  if (!netlink::serverOnline()) return false;
+  if (!localPreview.active || localPreview.baseSeq != source.seq) {
+    localPreview.role = source;
+    localPreview.baseSeq = source.seq;
+    localPreview.localSeq = source.seq;
+    localPreview.active = false;
+  }
+
+  netlink::RoleInfo next = localPreview.role;
+  bool changed = false;
+  if (next.role == netlink::RoleInfo::STARTER && !next.combo) {
+    if (next.state == netlink::RoleInfo::READY) {
+      changed = startLocalPreview(next);
+    } else if (next.state == netlink::RoleInfo::RUNNING &&
+               elapsedAtPress(next, pressUs) >= cfg::Timing::OFFLINE_STARTER_STOP_MIN_MS) {
+      changed = stopLocalPreview(next, pressUs);
+    }
+  } else if (next.role == netlink::RoleInfo::LANE) {
+    if (next.state == netlink::RoleInfo::RUNNING &&
+        elapsedAtPress(next, pressUs) >= cfg::Timing::OFFLINE_STOP_LOCKOUT_MS) {
+      changed = stopLocalPreview(next, pressUs);
+    }
+  } else if (next.role == netlink::RoleInfo::STARTER && next.combo) {
+    if (next.state == netlink::RoleInfo::READY || next.state == netlink::RoleInfo::STOPPED) {
+      changed = startLocalPreview(next);
+    } else if (next.state == netlink::RoleInfo::RUNNING) {
+      const int32_t elapsed = elapsedAtPress(next, pressUs);
+      for (uint8_t i = 0; i < next.laneCount; ++i) {
+        if (next.lanes[i].state == netlink::RoleInfo::STOPPED ||
+            next.lanes[i].state == netlink::RoleInfo::INACTIVE) {
+          continue;
+        }
+        next.lanes[i].state = netlink::RoleInfo::STOPPED;
+        next.lanes[i].ms = elapsed;
+        changed = true;
+        break;
+      }
+      bool allDone = next.laneCount != 0;
+      for (uint8_t i = 0; i < next.laneCount; ++i) {
+        if (next.lanes[i].state != netlink::RoleInfo::STOPPED &&
+            next.lanes[i].state != netlink::RoleInfo::INACTIVE) {
+          allDone = false;
+          break;
+        }
+      }
+      if (allDone) {
+        next.state = netlink::RoleInfo::STOPPED;
+        next.timeMs = elapsed;
+      }
+    }
+  } else if (next.role == netlink::RoleInfo::FINISH &&
+             next.state == netlink::RoleInfo::RUNNING) {
+    const int32_t elapsed = elapsedAtPress(next, pressUs);
+    for (uint8_t i = 0; i < next.laneCount; ++i) {
+      if (next.lanes[i].state == netlink::RoleInfo::STOPPED ||
+          next.lanes[i].state == netlink::RoleInfo::INACTIVE) {
+        continue;
+      }
+      next.lanes[i].state = netlink::RoleInfo::STOPPED;
+      next.lanes[i].ms = elapsed;
+      changed = true;
+      break;
+    }
+    bool allDone = next.laneCount != 0;
+    for (uint8_t i = 0; i < next.laneCount; ++i) {
+      if (next.lanes[i].state != netlink::RoleInfo::STOPPED &&
+          next.lanes[i].state != netlink::RoleInfo::INACTIVE) {
+        allDone = false;
+        break;
+      }
+    }
+    if (allDone) {
+      next.state = netlink::RoleInfo::STOPPED;
+      next.timeMs = elapsed;
+    }
+  }
+
+  if (!changed && !localPreview.active) return false;
+  if (changed) {
+    ++localPreview.localSeq;
+    next.seq = localPreview.localSeq;
+    localPreview.role = next;
+    localPreview.active = true;
+  }
+  localPreview.pressUs = pressUs;
+  return changed;
+}
+
+void drawLocalPreviewImmediately() {
+  if (!localPreview.active || releaseNoticeDrawn || !display::ready()) return;
+  uiMode = UiMode::ROLE;
+  roleSeq = localPreview.role.seq;
+  screens::drawRole(localPreview.role, assignLetter, measure::data());
+  lastClockMs = millis();
+  const int64_t feedbackUs = esp_timer_get_time() - localPreview.pressUs;
+  if (feedbackUs > 50000) {
+    device_log::addf("local display feedback exceeded 50ms: %lu us",
+                     static_cast<unsigned long>(feedbackUs));
+  }
+}
+
+void applyLocalPreview(netlink::RoleInfo& ri) {
+  if (!localPreview.active) return;
+  if (netlink::triggerRejectedSince(localPreview.pressUs)) {
+    localPreview.active = false;
+    return;
+  }
+  int64_t deliveredAtUs = 0;
+  if (netlink::triggerDeliveredSince(localPreview.pressUs, deliveredAtUs)) {
+    netlink::RoleInfo updated;
+    if (netlink::roleInfoAfter(deliveredAtUs, updated)) {
+      updated.seq = roleSeq == UINT32_MAX ? 0 : UINT32_MAX;
+      ri = updated;
+      localPreview.active = false;
+      return;
+    }
+  }
+  if (ri.seq == localPreview.baseSeq) ri = localPreview.role;
+}
 
 void drawRoleView(const netlink::RoleInfo& ri, const measure::Data& m) {
   if (ri.role == netlink::RoleInfo::INFO) {
@@ -128,26 +307,41 @@ void loop() {
     uiMode = UiMode::SPLASH;
     modeStartedMs = millis() - cfg::Timing::SPLASH_MS;
   }
+  button::PressEvent pressEvent;
   int64_t pressUs = 0;
   // Zieleinlauf: jeden Druck sofort senden, auch bei schneller Folge (mehrere Schwimmer kurz nacheinander)
   netlink::RoleInfo finishRole;
   const bool haveInputRole = netlink::roleInfo(finishRole);
+  const bool manualConfigMode = !haveInputRole && finishRole.pendingLane == 0;
+  if (manualConfigMode) {
+    while (button::pressed(&pressEvent)) {}
+    int64_t releasedPressUs = 0;
+    int64_t releaseTimeUs = 0;
+    while (button::released(&releasedPressUs, &releaseTimeUs)) {
+      manualSetup.handleRelease(releasedPressUs, releaseTimeUs, finishRole);
+    }
+    manualSetup.expireClicks(esp_timer_get_time());
+  } else {
+    int64_t releasedPressUs = 0;
+    int64_t releaseTimeUs = 0;
+    while (button::released(&releasedPressUs, &releaseTimeUs)) {}
+    manualSetup.leaveUnassignedMode();
+  }
   if (haveInputRole && finishRole.role == netlink::RoleInfo::INFO) {
-    while (button::pressed(&pressUs)) {
+    while (button::pressed(&pressEvent)) {
+      pressUs = pressEvent.pressTimeUs;
       infoPressUs = pressUs;
       infoPressPending = true;
-      infoLongPressHandled = false;
     }
     if (infoPressPending) {
       const bool stillDown = button::down();
       const int64_t heldUs = esp_timer_get_time() - infoPressUs;
-      if (!infoLongPressHandled &&
-          heldUs >= (int64_t)cfg::Timing::INFO_ACK_LONG_PRESS_MS * 1000) {
-        netlink::requestInfoAcknowledge();
-        infoLongPressHandled = true;
-      }
       if (!stillDown) {
-          if (!infoLongPressHandled) infoPage = (infoPage + 1) % 2;
+        if (heldUs >= (int64_t)cfg::Timing::INFO_ACK_LONG_PRESS_MS * 1000) {
+          netlink::requestInfoAcknowledge();
+        } else {
+          infoPage = (infoPage + 1) % 2;
+        }
         infoPressPending = false;
       }
     }
@@ -155,45 +349,55 @@ void loop() {
   } else if (haveInputRole && finishRole.role == netlink::RoleInfo::RANGE) {
     infoPressPending = false;
     // Funktest: Tastendruecke werden verworfen
-    while (button::pressed(&pressUs)) {}
+    while (button::pressed(&pressEvent)) {}
     pendingButtonPress = false;
   } else if (haveInputRole && finishRole.role == netlink::RoleInfo::FINISH) {
     infoPressPending = false;
-    while (button::pressed(&pressUs)) {
+    while (button::pressed(&pressEvent)) {
+      pressUs = pressEvent.pressTimeUs;
       if (!netlink::serverOnline()) {
         // Pi nicht erreichbar: Offline-Uhren bedienen (weiter unten), siehe offFin*
         if (finPressN >= sizeof(finPress) / sizeof(finPress[0])) {
           netlink::reportQueueOverflow();
         } else if (pressGate.accept(pressUs, cfg::Net::TRIGGER_MIN_INTERVAL_MS)) {
-          finPress[finPressN++] = pressUs;
+          finPress[finPressN++] = pressEvent;
         }
         continue;
       }
       if (pressGate.accept(pressUs, cfg::Net::TRIGGER_MIN_INTERVAL_MS) &&
-          netlink::sendTrigger(pressUs)) beep::click();
+          netlink::sendTrigger(pressUs, pressEvent.demoMode, pressEvent.modeSessionId)) {
+        if (recordLocalPress(finishRole, pressUs)) drawLocalPreviewImmediately();
+        beep::click();
+      }
     }
     pendingButtonPress = false;
   } else if (haveInputRole && finishRole.role == netlink::RoleInfo::STARTER &&
              finishRole.combo && !netlink::serverOnline()) {
     infoPressPending = false;
     // Starter mit Zieleinlauf, Pi aus: Druecke bedienen die lokalen Uhren (siehe offFin*)
-    while (button::pressed(&pressUs)) {
+    while (button::pressed(&pressEvent)) {
+      pressUs = pressEvent.pressTimeUs;
       if (finPressN >= sizeof(finPress) / sizeof(finPress[0])) {
         netlink::reportQueueOverflow();
         continue;
       }
       if (!pressGate.accept(pressUs, cfg::Net::TRIGGER_MIN_INTERVAL_MS)) continue;
-      finPress[finPressN++] = pressUs;
+      finPress[finPressN++] = pressEvent;
     }
-  } else if (!pendingButtonPress && button::pressed(&pressUs)) {
+  } else if (!pendingButtonPress && button::pressed(&pressEvent)) {
+    pressUs = pressEvent.pressTimeUs;
     infoPressPending = false;
-    if (pressGate.accept(pressUs, cfg::Net::TRIGGER_MIN_INTERVAL_MS) && netlink::sendTrigger(pressUs)) {
+    if ((haveInputRole || finishRole.pendingLane != 0) &&
+        pressGate.accept(pressUs, cfg::Net::TRIGGER_MIN_INTERVAL_MS) &&
+        netlink::sendTrigger(pressUs, pressEvent.demoMode, pressEvent.modeSessionId)) {
       pendingPressUs = pressUs;
+      pendingPressEvent = pressEvent;
       pendingButtonPress = true;
       pendingStarter = finishRole.role == netlink::RoleInfo::STARTER;
       pendingTriggered = false;
       longPressSent = false;
       pendingSent = true;
+      if (recordLocalPress(finishRole, pressUs)) drawLocalPreviewImmediately();
       beep::click();
     }
   }
@@ -246,9 +450,16 @@ void loop() {
   }
   netlink::RoleInfo ri;
   const bool haveRole = netlink::roleInfo(ri) && ri.role != netlink::RoleInfo::NONE;
-  // Pi ausgefallen: statt der eingefrorenen Serverdaten laeuft eine lokale Stoppuhr
+  if (haveRole) applyLocalPreview(ri);
+  // Ohne gueltigen Pi-Status laeuft statt eingefrorener Serverdaten eine lokale Stoppuhr.
   const bool offline = haveRole && ri.role != netlink::RoleInfo::RANGE &&
       ri.role != netlink::RoleInfo::INFO && !netlink::serverOnline();
+  static uint8_t lastOfflineLinkState = 0xFF;
+  const uint8_t offlineLinkState = !offline ? 0
+      : !netlink::wifiConnected() ? 1
+      : netlink::piReachable() ? 3 : 2;
+  const bool offlineLinkChanged = offlineLinkState != lastOfflineLinkState;
+  lastOfflineLinkState = offlineLinkState;
   const bool timed = ri.role == netlink::RoleInfo::LANE || (ri.role == netlink::RoleInfo::STARTER && !ri.combo);
   const bool finLike = ri.role == netlink::RoleInfo::FINISH || (ri.role == netlink::RoleInfo::STARTER && ri.combo);
   if (offline && !offActive) {
@@ -283,22 +494,24 @@ void loop() {
   }
   if ((!offline || !finLike) && finPressN) {
     for (uint8_t i = 0; i < finPressN; i++) {
-      if (netlink::sendTrigger(finPress[i])) beep::click();
+      const button::PressEvent& event = finPress[i];
+      if (netlink::sendTrigger(event.pressTimeUs, event.demoMode, event.modeSessionId)) beep::click();
     }
   }
   if (offline && finLike) {
     const bool isStarter = ri.role == netlink::RoleInfo::STARTER;
     for (uint8_t i = 0; i < finPressN; i++) {
-      const int64_t us = finPress[i];
+      const button::PressEvent& event = finPress[i];
+      const int64_t us = event.pressTimeUs;
       if (!offFinStarted || offFinCount >= offFinLanes) {
         // Start; der Zieleinlauf-Taster sendet ihn nicht (der Pi rechnet den Start vom Starter nach)
-        if (isStarter && !netlink::sendTrigger(us)) continue;
+        if (isStarter && !netlink::sendTrigger(us, event.demoMode, event.modeSessionId)) continue;
         offFinStarted = true;
         offFinCount = 0;
         offStartUs = us;
         if (isStarter) offRun = offNextRun++;
         beep::click();
-      } else if (netlink::sendTrigger(us)) {
+      } else if (netlink::sendTrigger(us, event.demoMode, event.modeSessionId)) {
         offFinMs[offFinCount++] = (int32_t)((us - offStartUs) / 1000);
         beep::click();
       } else {
@@ -306,6 +519,7 @@ void loop() {
       }
       if (isStarter) {
         pendingPressUs = us;
+        pendingPressEvent = event;
         pendingButtonPress = true;
         pendingStarter = true;
         pendingTriggered = true;
@@ -341,7 +555,10 @@ void loop() {
       abortNoticePressUs = pendingPressUs;
       abortNoticeAtMs = millis();
       lastAbortStatus = netlink::AbortStatus::PENDING;
-      if (!netlink::sendAbortRun(pendingPressUs)) lastAbortStatus = netlink::AbortStatus::FAILED;
+      if (!netlink::sendAbortRun(pendingPressUs, pendingPressEvent.demoMode,
+                                 pendingPressEvent.modeSessionId)) {
+        lastAbortStatus = netlink::AbortStatus::FAILED;
+      }
       longPressSent = true;
     }
     if (!pendingStarter || !button::down()) {
@@ -405,7 +622,7 @@ void loop() {
   static bool drawnShutdownRed = false;
   static bool finalShutdownBeepPlayed = false;
   const int64_t heldSinceUs = button::downSinceUs();
-  if (ri.role == netlink::RoleInfo::INFO) {
+  if (ri.role == netlink::RoleInfo::INFO || manualConfigMode) {
     if (shutdownNoticeShown) {
       shutdownNoticeShown = false;
       shutdownBlocked = false;
@@ -517,6 +734,27 @@ void loop() {
     modeStartedMs = millis() - cfg::Timing::SPLASH_MS;
   }
 
+  const bool releaseNoticeActive = ri.releaseNoticeUntilMs &&
+      static_cast<int32_t>(ri.releaseNoticeUntilMs - millis()) > 0;
+  if (releaseNoticeActive) {
+    if (strcmp(drawnReleaseNoticeId, ri.releaseNoticeId) != 0) {
+      strlcpy(drawnReleaseNoticeId, ri.releaseNoticeId, sizeof(drawnReleaseNoticeId));
+      beep::releaseNotice();
+      screens::drawReleaseNotice();
+      releaseNoticeDrawn = true;
+    } else if (!releaseNoticeDrawn) {
+      screens::drawReleaseNotice();
+      releaseNoticeDrawn = true;
+    }
+    delay(5);
+    return;
+  }
+  if (releaseNoticeDrawn) {
+    releaseNoticeDrawn = false;
+    uiMode = UiMode::SPLASH;
+    modeStartedMs = millis() - cfg::Timing::SPLASH_MS;
+  }
+
   if (uiMode == UiMode::SPLASH) {
     if (millis() - modeStartedMs >= cfg::Timing::SPLASH_MS) {
       if (haveRole) {
@@ -526,7 +764,13 @@ void loop() {
       } else {
         uiMode = UiMode::ASSIGN;
         shownPending = pendingLane;
-        assignBg = screens::drawAssign(assignLetter, m, pendingLane);
+        char selectedRole[12];
+        char selectedLabel[24];
+        manualSetup.selectedFunction(ri, selectedRole, sizeof(selectedRole),
+                                     selectedLabel, sizeof(selectedLabel));
+        assignBg = screens::drawAssign(assignLetter, m, pendingLane, selectedLabel, ri.demoMode);
+        lastAssignDrawMs = millis();
+        functionScreenDrawn = false;
       }
     } else if (changed) {
       display::renderBottomBar(cfg::Colors::SPLASH, assignLetter, m);
@@ -562,7 +806,7 @@ void loop() {
       const netlink::InfoAckResult ack = netlink::infoAcknowledgeResult();
       if (uiMode != UiMode::ROLE || ri.seq != roleSeq || infoPage != drawnInfoPage ||
           alertIndex != drawnInfoAlertIndex || piOnline != drawnInfoServerOnline ||
-          ack.changedMs != drawnInfoAckChangedMs || (changed & measure::CHANGED_BATTERY)) {
+          ack.changedMs != drawnInfoAckChangedMs) {
         uiMode = UiMode::ROLE;
         roleSeq = ri.seq;
         screens::drawInfo(ri, assignLetter, m, infoPage, alertIndex, piOnline, ack);
@@ -571,7 +815,7 @@ void loop() {
         drawnInfoServerOnline = piOnline;
         drawnInfoAckChangedMs = ack.changedMs;
         lastInfoClockMs = millis();
-      } else if (changed & measure::CHANGED_BAR) {
+      } else if (changed & (measure::CHANGED_BATTERY | measure::CHANGED_BAR)) {
         screens::drawInfoBottomBar(ri, assignLetter, m, alertIndex);
       } else if (infoPage == 0 && !ri.infoAlertCount &&
                  ri.state == netlink::RoleInfo::RUNNING &&
@@ -579,25 +823,63 @@ void loop() {
         screens::drawInfoClock(ri);
         lastInfoClockMs = millis();
       }
-    } else if (uiMode != UiMode::ROLE || ri.seq != roleSeq || offChanged ||
-               (changed & measure::CHANGED_BATTERY)) {
+    } else if (uiMode != UiMode::ROLE || ri.seq != roleSeq || offChanged || offlineLinkChanged) {
       uiMode = UiMode::ROLE;
       roleSeq = ri.seq;
       screens::drawRole(ri, assignLetter, m);
       lastClockMs = millis();
-    } else if (changed & measure::CHANGED_BAR) {
-      screens::drawRole(ri, assignLetter, m);
+    } else if (changed & (measure::CHANGED_BATTERY | measure::CHANGED_BAR)) {
+      screens::drawRoleBottomBar(ri, assignLetter, m);
     } else if (ri.state == netlink::RoleInfo::RUNNING &&
                millis() - lastClockMs >= cfg::Timing::ROLE_CLOCK_MS) {
       lastClockMs = millis();
       screens::drawRoleClock(ri);
     }
-  } else if (uiMode == UiMode::ROLE || pendingLane != shownPending || (changed & measure::CHANGED_BATTERY)) {
-    uiMode = UiMode::ASSIGN;
-    shownPending = pendingLane;
-    assignBg = screens::drawAssign(assignLetter, m, pendingLane);
-  } else if (changed & measure::CHANGED_BAR) {
-    display::renderBottomBar(assignBg, assignLetter, m);
+  } else {
+    const uint32_t drawNow = millis();
+    const bool wifiFeedbackActive = manualSetup.wifiFeedbackActive(drawNow);
+    if (wifiFeedbackActive) {
+      if (!manualSetup.wifiFeedbackDrawn() || (changed & measure::CHANGED_BATTERY)) {
+        screens::drawWifiSwitch(assignLetter, m, manualSetup.wifiFeedbackBadProfile(),
+                                manualSetup.wifiFeedbackConfigured());
+        manualSetup.markWifiFeedbackDrawn();
+      }
+    } else {
+      manualSetup.resetWifiFeedbackDrawn();
+      const int64_t heldSince = manualConfigMode ? button::downSinceUs() : 0;
+      const uint32_t heldMs = heldSince
+          ? static_cast<uint32_t>((esp_timer_get_time() - heldSince) / 1000) : 0;
+      const bool showFunctionSelection = manualConfigMode &&
+          (manualSetup.selectionActive() || heldMs >= cfg::Timing::FUNCTION_HOLD_FEEDBACK_MS);
+      char selectedRole[12];
+      char selectedLabel[24];
+      manualSetup.selectedFunction(ri, selectedRole, sizeof(selectedRole),
+                                   selectedLabel, sizeof(selectedLabel));
+      if (showFunctionSelection) {
+        const netlink::ManualAssignmentStatus status = netlink::manualAssignmentStatus();
+        const char* hint = status == netlink::ManualAssignmentStatus::PENDING
+            ? "Pi synchronisiert..."
+            : status == netlink::ManualAssignmentStatus::SUCCEEDED
+                ? "Vorgemerkt - kurz druecken"
+                : status == netlink::ManualAssignmentStatus::FAILED
+                    ? "Fehler - erneut 5 s halten"
+                    : "2 s wechseln / 5 s vormerken";
+        if (!functionScreenDrawn || drawNow - lastFunctionDrawMs >= 200 ||
+            (changed & measure::CHANGED_BATTERY)) {
+          screens::drawFunctionSelection(assignLetter, m, selectedLabel, heldMs, hint, ri.demoMode);
+          functionScreenDrawn = true;
+          lastFunctionDrawMs = drawNow;
+        }
+      } else if (uiMode != UiMode::ASSIGN || pendingLane != shownPending ||
+                 functionScreenDrawn || drawNow - lastAssignDrawMs >= 1000 ||
+                 (changed & (measure::CHANGED_BATTERY | measure::CHANGED_BAR))) {
+        uiMode = UiMode::ASSIGN;
+        shownPending = pendingLane;
+        assignBg = screens::drawAssign(assignLetter, m, pendingLane, selectedLabel, ri.demoMode);
+        lastAssignDrawMs = drawNow;
+        functionScreenDrawn = false;
+      }
+    }
   }
 
   delay(5);

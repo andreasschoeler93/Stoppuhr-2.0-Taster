@@ -1,9 +1,11 @@
-# Taster – Firmware (v0.24.7)
+# Taster – Firmware (v0.25.1)
 
 Firmware für den Seeed XIAO ESP32-S3 (PlatformIO, Arduino-Framework). Der Taster misst den Zeitpunkt eines Tastendrucks
 auf die Mikrosekunde, schickt ihn per WLAN an den Pi (Repository `Stoppuhr`) und zeigt je nach Rolle Start, Bahn oder die Zuordnung an.
 Kurze Antworten ohne erkannte Rolle werden eine Sekunde lang abgefangen, damit das Display nicht kurz auf die Buchstabenansicht springt.
 Alle Rollen halten ihre Anzeigeabfrage kurz offen und erhalten Laufstatusänderungen sofort; ohne Unterstützung am Pi oder bei Verbindungsfehlern greift die normale Abfrage. Die Laufzeitmessung bleibt davon unberührt.
+
+Ab v0.25.1 zeigt der Taster gültige Start-, Bahn- und Zieleinlauf-Änderungen lokal an, ohne auf die Pi-Antwort zu warten. Eine lokale Vorschau bleibt bestehen, bis ein nach der bestätigten Zustellung gestarteter gültiger Statusabruf eintrifft; bei einer HTTP-4xx-Ablehnung wird sie zurückgenommen. Unvollständige oder ungültige `/api/display`-Antworten ändern weder Rolle noch Laufstatus. Die Offlineanzeige unterscheidet getrenntes WLAN, nicht erreichbaren Pi und eine erreichbare Pi-API mit ungültigem Status. Verbindungsdiagnosen enthalten WLAN-Status, RSSI und HTTP-Ergebnis; Statusleistenänderungen zeichnen nur noch die betreffenden Displayzeilen.
 
 Versionsverlauf: [CHANGELOG.md](CHANGELOG.md).
 
@@ -14,7 +16,7 @@ Die verbindliche Pinbelegung steht in [`docs/Programmier_Informationen`](docs/Pr
 
 Die Akkuspannung wird aus acht gemittelten ADC-Messungen mit dem Faktor `2.382` berechnet, der Prozentwert ist eine Schätzung aus der Zellspannung.
 Ab v0.22.2 sind 0 % und 100 % über Pi v0.44.6 zentral für alle Taster einstellbar (Standard 3,30 V und 4,00 V). Ab v0.22.3 wird die ursprüngliche Kennlinie bei 3,30 V und 4,20 V wiederhergestellt. Bei anderen Grenzen werden die Kurvenabschnitte unter und über 70 % angepasst: Der 70-%-Punkt liegt bei 3,95 V, wenn diese Spannung zwischen den Grenzen liegt, sonst in der Mitte des eingestellten Bereichs. Bei Standardgrenzen bleibt die Kennlinie bis 3,95 V erhalten; darüber wird sie bis 4,00 V gestaucht. Wegen der Glättung kann es mehrere Messungen dauern, bis 100 % erscheinen. Das Akkusymbol zeigt ab der eingestellten oberen Grenze voll. Die Spannung wird unverändert an den Pi gemeldet und dort angezeigt. 100 % bedeuten hier nicht, dass die Zelle vollständig geladen ist. Offline gelten bis zur Verbindung die zuletzt empfangenen Werte; nach Neustart gelten bis zur Verbindung die Standardwerte.
-Ab v0.22.1 ist der angezeigte und an den Pi gemeldete Prozentwert der Median der letzten fünf gültigen Messungen (alle fünf Sekunden); während der ersten Messungen wird der Median der vorhandenen Werte verwendet. Nach einer ungültigen Messung beginnt der Filter neu. Spannung und Akkusymbol bleiben ungeglättet. Die Warnung verwendet weiterhin den ungeglätteten Prozentwert; die automatische Abschaltung ab Taster v0.24.2 erfolgt separat bei kritischer Spannung. Für die unverzögerte Prozentwarnung auf dem Pi ist mindestens Pi v0.44.3 nötig. Die Glättung behebt keine tatsächlichen Spannungseinbrüche.
+Ab v0.22.1 ist der angezeigte und an den Pi gemeldete Prozentwert der Median der letzten fünf gültigen Messungen (alle fünf Sekunden); während der ersten Messungen wird der Median der vorhandenen Werte verwendet. Ab v0.24.9 richtet sich auch das Akkusymbol nach diesem geglätteten Wert: 0 % zeigt keinen Balken, 1–25 % einen, 26–50 % zwei, 51–75 % drei und 76–100 % vier Balken. Nach einer ungültigen Messung beginnt der Filter neu. Die Spannung bleibt ungeglättet. Die Warnung verwendet weiterhin den ungeglätteten Prozentwert; die automatische Abschaltung ab Taster v0.24.2 erfolgt separat bei kritischer Spannung. Für die unverzögerte Prozentwarnung auf dem Pi ist mindestens Pi v0.44.3 nötig. Die Glättung behebt keine tatsächlichen Spannungseinbrüche.
 Für die Akkuwarnung bleibt die ursprüngliche Prozentkennlinie erhalten. Der für Warnungen verwendete Rohwert kann deshalb vom angezeigten Prozentwert abweichen; die eingestellten Warnschwellen wirken weiterhin bei denselben Spannungen. Die automatische Abschaltung verwendet dagegen eine eigene Spannungsschwelle.
 Der Display-Bildspeicher belegt rund 131 KiB RAM; scheitert das Anlegen, meldet die Firmware `[GFX] ERROR` und überspringt das Zeichnen.
 Die Warnschwelle (Standard 10 %) und die kritische Abschaltspannung (Standard 3,30 V) stellt man in der Pi-Oberfläche unter Einstellungen ein; der Taster holt sie über `/api/display`. Die Prozentwarnung beginnt nach drei Messungen unter der Schwelle und bleibt unabhängig von der Abschaltung. Ab v0.24.2 schaltet der Taster erst ab, wenn die gemessene Spannung mindestens 15 s ununterbrochen auf oder unter der Abschaltspannung liegt; 0 V deaktiviert die automatische Abschaltung. Die 0-%-Anzeigeeinstellung ist davon unabhängig. Die Abschaltspannung sollte mit einem Multimeter unter Last abgeglichen werden. Pieptonabstand und Blinkdauer stehen in `src/config.h`.
@@ -81,7 +83,9 @@ Pi-Versionen ohne diese Einstellung lassen die Töne beim Start eingeschaltet.
 ### Zwei Netze (Koffer und Bad, ab v0.10.0)
 
 Mit `SECRET_WIFI2_*` kennt der Taster ein zweites WLAN. Ohne Rolle ist er im Koffer-WLAN, mit Wettkampfrolle (oder in Bereitschaft) wechselt er sofort
-ins Bad-WLAN, auch wenn es gerade nicht erreichbar ist. Der Info-Taster bleibt immer im Koffer-WLAN. Zurück geht ein Wettkampftaster nur, wenn die Rolle entzogen oder der Wettkampf beendet wird.
+ins Bad-WLAN, auch wenn es gerade nicht erreichbar ist. Der Info-Taster bleibt im Koffer-WLAN. Ein unzugewiesener Taster kann ab v0.25.0
+mit drei kurzen Drücken innerhalb von 800 ms zwischen den WLAN-Profilen wechseln; zugewiesene Rollen behalten ihre automatische WLAN-Wahl.
+Die bisherige manuelle WLAN-Wahl am Info-Taster wird dadurch ersetzt.
 Bleibt `SECRET_WIFI2_SSID` leer, gibt es nur ein Netz. Aufbau der Pis: `deploy/zwei-pi/README.md` im Stoppuhr-Repository.
 
 ### WLAN-Daten vom Pi ändern (ab v0.12.0)
@@ -98,19 +102,35 @@ die Rollen, sofern kein Lauf läuft. Der Druck zählt nicht als Messung.
 
 ## Bedienung am Taster
 
+### Funktionswahl und Betriebsmodus (ab v0.25.0)
+
+Ein Taster ohne zugewiesene Rolle kann direkt am Gerät eingerichtet werden:
+
+- **2 Sekunden halten:** nächste Funktion anzeigen; die Auswahl läuft nach der letzten Funktion von vorn.
+- **5 Sekunden halten:** angezeigte Funktion beim Pi vormerken. Bereits belegte Funktionen sind auswählbar.
+- **Danach kurz drücken:** die Vormerkung wie bisher übernehmen. Dieser Druck löst keine Zeitmessung aus.
+- **Drei kurze Drücke innerhalb von 800 ms:** nur ohne zugewiesene oder vorgemerkte Funktion zwischen den eingerichteten WLAN-Profilen wechseln. Bei zugewiesenen Rollen bleibt die automatische WLAN-Wahl aktiv.
+
+Während des Haltens zeigt das Display die Auswahl und den Fortschritt. Die Dauer wird erst beim Loslassen ausgewertet; ein Fünf-Sekunden-Druck löst daher nicht zusätzlich den Zwei-Sekunden-Wechsel aus. Die Auswahl ist nur im unzugewiesenen Zustand aktiv.
+
+Neue Anlagen beginnen im **Demomodus**. Taster zeigen den Modus auf dem Display und bedienen den Lauf wie gewohnt; abgeschlossene Demoläufe bereiten automatisch den nächsten Testlauf vor. Demoereignisse tragen Modus und Sitzungskennung, damit verspätete Offline-Übertragungen nach einem Moduswechsel nicht als offizielle Zeiten gewertet werden.
+
+Der offizielle Betrieb beginnt erst nach **Wettkampf freigeben** im Pi-Webinterface und der Sicherheitsabfrage. Verbundene Taster quittieren die Freigabe und zeigen zehn Sekunden lang „ACHTUNG / WETTKAMPF FREIGEGEBEN / ZEITMESSUNG AKTIV“; die Zeitmessung bleibt währenddessen bedienbar. Ein beim Übergang offline befindlicher Taster zeigt die Meldung nach dem Wiederverbinden. Nach Wettkampfende startet für den nächsten Wettkampf erneut der Demomodus.
+
 ### Ansichten
 
 Ohne Rolle zeigt der Taster die Zuordnung (Akku-Prozent und Buchstabe, untere Leiste mit Temperatur und Luftfeuchte). Mit Rolle:
 
 - **Start** (rot): Kopfzeile „Start“ / „Lauf N“, darunter alle Bahnen des Laufs (links Ziffer, rechts Zeit; `--:--,--` solange die Bahn wartet).
 - **Bahn N**: blau = bereit, grün = läuft, grau = gestoppt oder ohne Startkarte; Name, Disziplin, letzte Zeit. Gestoppte Zeiten stehen in Gelb.
-- **Info** (ab v0.24.0, Anzeigeupdates ab v0.24.1/Pi v0.45.2): auf der ersten Pi-Seite zuweisbar und immer im Koffer-WLAN. Kurzes Drücken wechselt zwischen Laufstatus und Vitaldaten beider Pis. Die Statusseite zeigt die Laufzeit groß und die Bahnen farbig (läuft, fertig, bereit oder frei); ab v0.24.3 wird die laufende Zeit flüssiger und nur im Zeitfeld aktualisiert. Ab v0.24.4 bleibt auch die untere Statusleiste bei Messwertänderungen in der zur Ansicht passenden Farbe. Ab v0.24.5 entfallen die Hinweise zum kurzen Tastendruck am unteren Rand. Aktive rote und gelbe Meldungen erscheinen automatisch als Popup und bleiben bis zum Quittieren sichtbar; zwei Sekunden Halten quittiert alle aktuell aktiven Meldungen.
+- **Info** (ab v0.24.0, Anzeigeupdates ab v0.24.1/Pi v0.45.2): auf der ersten Pi-Seite zuweisbar und im Koffer-WLAN. Kurzes Drücken wechselt zwischen Laufstatus und Vitaldaten beider Pis. Die Statusseite zeigt die Laufzeit groß und die Bahnen farbig (läuft, fertig, bereit oder frei); ab v0.24.3 wird die laufende Zeit flüssiger und nur im Zeitfeld aktualisiert. Ab v0.24.4 bleibt auch die untere Statusleiste bei Messwertänderungen in der zur Ansicht passenden Farbe. Ab v0.24.5 entfallen die Hinweise zum kurzen Tastendruck am unteren Rand. Aktive rote und gelbe Meldungen erscheinen automatisch als Popup und bleiben bis zum Quittieren sichtbar; ab v0.24.8 quittiert ein Halten von mindestens zwei Sekunden die Meldungen beim Loslassen.
 
 Online zeigt die Bahn die Stoppzeit in Gelb, sobald sie vom Pi gemeldet wird. So wird bei einem wegen der
 Stopp-Sperre ignorierten Druck keine falsche Stoppzeit angezeigt; die Anzeige kann sich um die Netzwerk- und
 Abfragezeit verzögern. Der Tastendruck selbst wird weiterhin sofort gesendet.
 Die laufende Uhr rechnet lokal weiter und überträgt nur das Zeitfeld. Namen und Disziplinen unterstützen deutsche Umlaute (UTF-8 vom Pi).
 „Wettkampf beenden“ im Pi sendet einen befristeten Abschaltbefehl; der Taster trennt dann die Selbsthaltung (GPIO44) und schaltet sich aus.
+Bei Serverausfall zeigen Start-, Bahn- und Zieleinlauf-Taster ab v0.24.10 den Hinweis „Keine Serververbindung / Zeiten folgen spaeter“; angenommene Ereignisse werden gepuffert und nach Wiederherstellung der Verbindung erneut gesendet.
 
 Bei einem Akkustand unterhalb der Warnschwelle (Standard 10 %, einstellbar, 0 = aus) blinkt die Prozentanzeige bzw. das Akkusymbol und der Taster piept regelmäßig weiter, ohne die Tastenfunktion einzuschränken.
 Ab v0.24.2 schaltet sich der Taster unabhängig davon bei oder unter der kritischen Spannung (Standard 3,30 V) nach mindestens 15 s über die Selbsthaltung aus. 0 V deaktiviert die automatische Abschaltung.
@@ -167,11 +187,14 @@ Nur internes WLAN, keine Cloud. Das Senden läuft in einem eigenen Task (`src/ne
 
 | Aufruf | Zweck |
 |---|---|
-| `POST /api/triggers` | Tastendruck: `{"mac":"AA:BB:CC:DD:EE:01","ts":1761290000123,"stopwatch_ms":null,"run_id":null}`; Antwort `{"ok":true,"received_at":…,"event_id":"…"}` |
-| `POST /api/abort-run` | Langdruck des Starters: `{"mac":"…","request_id":"…"}` |
-| `POST /api/taster` | Anmeldung `{"mac","name"}`, alle 5 s bis 200, danach alle 60 s; Antwort enthält den Buchstaben `letter` (A–L ab Pi v0.44.8) |
+| `POST /api/triggers` | Tastendruck: `{"mac":"AA:BB:CC:DD:EE:01","ts":1761290000123,"stopwatch_ms":null,"run_id":null}`; ab v0.25.0 zusätzlich `mode` (`demo`/`official`) und `mode_session_id`, beim Tastendruck erfasst und mit dem Offline-Ereignis gepuffert. |
+| `POST /api/abort-run` | Versuch abbrechen und eine neue Version desselben Laufs vorbereiten (vorhandene API). |
+| `POST /api/abort-press` | Langdruck des Starters passend zum zugehörigen Tastendruck abbrechen; ab v0.25.0 ebenfalls mit Modus und Sitzungskennung. |
+| `POST /api/taster/preselect` | Funktionswahl beim Pi vormerken; der anschließende kurze Druck nutzt die vorhandene Übernahme. |
+| `POST /api/mode/ack` | Freigabemeldung mit Sitzungs- und Hinweiskennung bestätigen. |
+| `POST /api/taster` | Anmeldung `{"mac","name","mode_protocol":1}`, alle 5 s bis 200, danach alle 60 s; Antwort enthält den Buchstaben `letter` (A–L ab Pi v0.44.8). |
 | `POST /api/vitals` | alle 10 s: `{"mac","battery","temp","humidity","vbat","rssi","ssid","fw","uptime_s","clock_ms","clock_synced","clock_sync_age_ms","wv"}`; `ts` setzt der Server |
-| `GET /api/display?mac=…` | Rolle und Anzeigedaten (mit Rolle alle 2 s, sonst alle 1 s); enthält auch Update- und WLAN-Angebote |
+| `GET /api/display?mac=…` | Rolle, Betriebsmodus, Sitzungskennung und Anzeigedaten (mit Rolle alle 2 s, sonst alle 1 s); enthält auch Update- und WLAN-Angebote. `503 state_busy` beim Laufwechsel wird erneut abgefragt, ohne den letzten gültigen Rollenstatus zu überschreiben. |
 | `GET /api/firmware/download?mac=…`, `POST /api/ota-status` | Update-Download und Fehlermeldung |
 
 Der Header `X-Api-Key` wird nur gesendet, wenn ein Schlüssel konfiguriert ist. Der Name des Tasters entsteht aus den letzten drei MAC-Bytes
@@ -210,7 +233,8 @@ Der Header `X-Api-Key` wird nur gesendet, wenn ein Schlüssel konfiguriert ist. 
 
 | Datei | Aufgabe |
 |---|---|
-| `main.cpp` | Ablauf, Rollenansichten, lokale Stoppzeit |
+| `main.cpp` | Hauptschleife, Rollenbedienung und lokale Stoppzeit |
+| `manual_setup.*` | Lokale Funktionswahl und WLAN-Dreifachklick für unzugewiesene Taster |
 | `config.h` | Pins, Zeiten, Farben, Layout, Version, Akkufaktor |
 | `measurements.*` | Temperatur, Luftfeuchte, Akku |
 | `display.*` | Display, Bildspeicher, untere Leiste |

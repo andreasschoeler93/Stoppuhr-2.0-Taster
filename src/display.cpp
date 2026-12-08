@@ -140,7 +140,7 @@ void renderBottomBar(uint16_t accent, char letter, const measure::Data& m) {
 
   gfx.setCursor(x, baseline);
   gfx.print(text);
-  flush();
+  flushRows(rectTop, rectH);
 }
 
 }  // namespace display

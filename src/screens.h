@@ -13,10 +13,16 @@ void drawAbortNotice(netlink::AbortStatus status, bool red);
 void drawShutdownNotice(uint8_t secondsRemaining, bool blocked, bool red);
 void drawTriggerWarning(bool overflow, size_t queued);
 // Gibt die Hintergrundfarbe zurueck (fuer spaetere Updates der unteren Leiste).
-uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane = 0);
+uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane = 0,
+                    const char* selection = "Start", bool demoMode = false);
+void drawFunctionSelection(char letter, const measure::Data& m, const char* function,
+                           uint32_t heldMs, const char* status, bool demoMode);
+void drawWifiSwitch(char letter, const measure::Data& m, bool badProfile, bool configured);
+void drawReleaseNotice();
 
 // Rollenansicht "Start" bzw. "Bahn N" mit Zeit, Name, Disziplin und letzter Zeit.
 void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
+void drawRoleBottomBar(const netlink::RoleInfo& ri, char letter, const measure::Data& m);
 void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
               uint8_t page, uint8_t alertIndex, bool piOnline,
               netlink::InfoAckResult ack);

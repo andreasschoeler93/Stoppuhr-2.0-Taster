@@ -4,11 +4,14 @@
 #include <Preferences.h>
 #include <Update.h>
 #include <WiFi.h>
+#include <ctype.h>
 #include <esp_mac.h>
 #include <esp_sntp.h>
 #include <esp_timer.h>
+#include <limits.h>
 #include <sys/time.h>
 #include <time.h>
+#include <stdlib.h>
 
 #include "config.h"
 #include "beep.h"
@@ -25,6 +28,8 @@ struct Event {
   bool abortRun;
   int64_t epochMs;  // Zeit des Drucks, beim Druck festgehalten (0 = Uhr war noch nicht synchron)
   bool rejected;
+  bool demoMode;
+  char modeSessionId[40];
 };
 
 enum class DeliveryResult { SENT, RETRY, REJECTED };
@@ -35,6 +40,9 @@ size_t qCount = 0;
 bool queueOverflow = false;
 bool rejectedTrigger = false;
 bool rejectionSeen = false;
+int64_t lastDeliveredPressUs = 0;
+int64_t lastDeliveredAtUs = 0;
+int64_t lastRejectedPressUs = 0;
 uint32_t counter = 0;
 uint32_t bootId = 0;
 int64_t abortPressUs = 0;
@@ -52,6 +60,7 @@ uint16_t batteryShutdownMv = 3300;
 portMUX_TYPE batteryLimitsMux = portMUX_INITIALIZER_UNLOCKED;
 RoleInfo roleState;
 bool roleValid = false;
+int64_t lastValidDisplayPollStartedUs = 0;
 bool roleLossPending = false;
 uint32_t roleNoneSinceMs = 0;
 portMUX_TYPE roleMux = portMUX_INITIALIZER_UNLOCKED;
@@ -62,11 +71,44 @@ InfoAckResult infoAckResultState;
 volatile uint32_t piIp = 0;
 volatile bool pollNow = false;
 volatile uint32_t lastServerOkMs = 0;
+volatile uint32_t lastPiContactMs = 0;
 char displaySeq[48] = "";
 bool displayPollFailed = false;
+uint32_t displayPollFailureCount = 0;
+uint32_t lastDisplayFailureLogMs = 0;
+bool displayFailureActive = false;
 volatile bool reregisterNow = false;
 volatile uint32_t lastSntpSyncMs = 0;
 volatile bool hasSntpSync = false;
+char persistedModeSessionId[40] = "";
+char persistedNoticeId[40] = "";
+bool persistedDemoMode = false;
+char activeNoticeId[40] = "";
+uint32_t activeNoticeUntilMs = 0;
+portMUX_TYPE modeMux = portMUX_INITIALIZER_UNLOCKED;
+
+struct ManualAssignmentRequest {
+  bool pending = false;
+  bool demoMode = false;
+  char lane[12] = "";
+  char modeSessionId[40] = "";
+};
+ManualAssignmentRequest manualAssignmentRequest;
+ManualAssignmentStatus manualAssignmentStatusState = ManualAssignmentStatus::IDLE;
+portMUX_TYPE manualAssignmentMux = portMUX_INITIALIZER_UNLOCKED;
+
+struct ModeAckRequest {
+  bool pending = false;
+  char modeSessionId[40] = "";
+  char releaseNoticeId[40] = "";
+};
+ModeAckRequest modeAckRequest;
+portMUX_TYPE modeAckMux = portMUX_INITIALIZER_UNLOCKED;
+
+volatile bool connectedProfileBad = false;
+bool manualWifiOverride = false;
+bool manualWifiTargetBad = false;
+portMUX_TYPE wifiProfileMux = portMUX_INITIALIZER_UNLOCKED;
 
 // Firmware-Update vom Pi (OTA)
 struct OtaOffer {
@@ -162,6 +204,9 @@ void loadCreds() {
   }
 #endif
   ackVer = p.getUInt("ackver", 0);
+  p.getString("modeSess", persistedModeSessionId, sizeof(persistedModeSessionId));
+  persistedDemoMode = p.getBool("modeDemo", false);
+  p.getString("modeNotice", persistedNoticeId, sizeof(persistedNoticeId));
   if (p.getBool("pend", false)) {
     pend.valid = true;
     p.getString("nssid", pend.ssid, sizeof(pend.ssid));
@@ -236,6 +281,7 @@ String baseUrl() {
 // Bei Verbindungsfehler die Adresse beim naechsten Mal neu aufloesen.
 void forgetIp(int code) {
   if (code <= 0) piIp = 0;
+  else lastPiContactMs = millis() | 1;
 }
 
 bool peek(Event& e) {
@@ -317,8 +363,10 @@ int64_t epochMsFor(int64_t pressUs) {
 int postTrigger(const Event& e, int64_t ts) {
   String url = baseUrl() + "/api/triggers";
   String triggerId = String(bootId, HEX) + ":" + String((unsigned long long)e.pressUs);
+  const char* mode = e.demoMode ? "demo" : "official";
   String body = String("{\"mac\":\"") + deviceMac + "\",\"ts\":" + String((unsigned long long)ts) +
-                ",\"trigger_id\":\"" + triggerId + "\",\"stopwatch_ms\":null,\"run_id\":null}";
+                ",\"trigger_id\":\"" + triggerId + "\",\"stopwatch_ms\":null,\"run_id\":null,"
+                "\"mode\":\"" + mode + "\",\"mode_session_id\":\"" + e.modeSessionId + "\"}";
   HTTPClient http;
   http.setConnectTimeout(cfg::Net::HTTP_TIMEOUT_MS);
   http.setTimeout(cfg::Net::HTTP_TIMEOUT_MS);
@@ -336,7 +384,49 @@ int postTrigger(const Event& e, int64_t ts) {
 int postAbortRun(const Event& e) {
   String url = baseUrl() + "/api/abort-press";
   String triggerId = String(bootId, HEX) + ":" + String((unsigned long long)e.pressUs);
-  String body = String("{\"mac\":\"") + deviceMac + "\",\"trigger_id\":\"" + triggerId + "\"}";
+  const char* mode = e.demoMode ? "demo" : "official";
+  String body = String("{\"mac\":\"") + deviceMac + "\",\"trigger_id\":\"" + triggerId +
+                "\",\"mode\":\"" + mode + "\",\"mode_session_id\":\"" +
+                e.modeSessionId + "\"}";
+  HTTPClient http;
+  http.setConnectTimeout(cfg::Net::HTTP_TIMEOUT_MS);
+  http.setTimeout(cfg::Net::HTTP_TIMEOUT_MS);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  if (!http.begin(url)) return -1;
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Content-Type", "application/json");
+  if (creds.key[0]) http.addHeader("X-Api-Key", creds.key);
+  int code = http.POST(body);
+  http.end();
+  forgetIp(code);
+  return code;
+}
+
+int postManualAssignment(const ManualAssignmentRequest& assignment) {
+  String url = baseUrl() + "/api/taster/preselect";
+  const char* mode = assignment.demoMode ? "demo" : "official";
+  String body = String("{\"mac\":\"") + deviceMac + "\",\"lane\":\"" + assignment.lane +
+                "\",\"mode\":\"" + mode + "\",\"mode_session_id\":\"" +
+                assignment.modeSessionId + "\"}";
+  HTTPClient http;
+  http.setConnectTimeout(cfg::Net::HTTP_TIMEOUT_MS);
+  http.setTimeout(cfg::Net::HTTP_TIMEOUT_MS);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  if (!http.begin(url)) return -1;
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Content-Type", "application/json");
+  if (creds.key[0]) http.addHeader("X-Api-Key", creds.key);
+  int code = http.POST(body);
+  http.end();
+  forgetIp(code);
+  return code;
+}
+
+int postModeAck(const ModeAckRequest& ack) {
+  String url = baseUrl() + "/api/mode/ack";
+  String body = String("{\"mac\":\"") + deviceMac +
+                "\",\"mode_session_id\":\"" + ack.modeSessionId +
+                "\",\"release_notice_id\":\"" + ack.releaseNoticeId + "\"}";
   HTTPClient http;
   http.setConnectTimeout(cfg::Net::HTTP_TIMEOUT_MS);
   http.setTimeout(cfg::Net::HTTP_TIMEOUT_MS);
@@ -407,6 +497,7 @@ void postVitals() {
   http.addHeader("Content-Type", "application/json");
   if (creds.key[0]) http.addHeader("X-Api-Key", creds.key);
   int code = http.POST(body);
+  forgetIp(code);
   if (code == 200) {
     const String response = http.getString();
     const char* sounds = jsonValue(response, "taster_sounds");
@@ -427,9 +518,11 @@ void postVitals() {
 // Meldet den Taster beim Server an (POST /api/taster). true: angemeldet.
 bool registerTaster() {
   if (WiFi.status() != WL_CONNECTED) return false;
-  char body[96];
-  snprintf(body, sizeof(body), "{\"mac\":\"%s\",\"name\":\"%s\"}",
-           deviceMac.c_str(), deviceName.c_str());
+  char body[160];
+  snprintf(body, sizeof(body),
+           "{\"mac\":\"%s\",\"name\":\"%s\",\"fw\":\"%s\",\"mode_protocol\":%u}",
+           deviceMac.c_str(), deviceName.c_str(), FW_VERSION,
+           cfg::Net::MODE_PROTOCOL_VERSION);
   HTTPClient http;
   http.setConnectTimeout(cfg::Net::HTTP_TIMEOUT_MS);
   http.setTimeout(cfg::Net::HTTP_TIMEOUT_MS);
@@ -437,6 +530,7 @@ bool registerTaster() {
   http.addHeader("Content-Type", "application/json");
   if (creds.key[0]) http.addHeader("X-Api-Key", creds.key);
   int code = http.POST(body);
+  forgetIp(code);
   // Antwort: {"ok":true,"taster":{...,"letter":"A",...}}; der Server vergibt den Buchstaben
   if (code == 200) {
     String resp = http.getString();
@@ -461,6 +555,185 @@ const char* jsonValue(const String& s, const char* key) {
   p += pat.length();
   while (p < (int)s.length() && s[p] == ' ') p++;
   return s.c_str() + p;
+}
+
+bool jsonSimpleString(const String& s, const char* key, char* out, size_t size) {
+  if (!size) return false;
+  out[0] = '\0';
+  const char* v = jsonValue(s, key);
+  if (!v || *v != '"') return false;
+  size_t i = 0;
+  for (++v; *v && *v != '"'; ++v) {
+    if (*v == '\\' || static_cast<uint8_t>(*v) < 32 || i >= size - 1) return false;
+    out[i++] = *v;
+  }
+  if (*v != '"') return false;
+  out[i] = '\0';
+  return true;
+}
+
+bool jsonStringValue(const String& s, const char* key) {
+  const char* v = jsonValue(s, key);
+  if (!v || *v != '"') return false;
+  for (++v; *v; ++v) {
+    if (*v == '"') return true;
+    if (*v == '\\') {
+      if (!*++v) return false;
+    } else if (static_cast<uint8_t>(*v) < 32) {
+      return false;
+    }
+  }
+  return false;
+}
+
+bool jsonIntegerValue(const String& s, const char* key, bool allowNull,
+                      long minimum, long maximum) {
+  const char* v = jsonValue(s, key);
+  if (!v) return false;
+  if (allowNull && !strncmp(v, "null", 4)) {
+    const char* end = v + 4;
+    while (isspace(static_cast<unsigned char>(*end))) ++end;
+    return *end == ',' || *end == '}';
+  }
+  char* end = nullptr;
+  const long value = strtol(v, &end, 10);
+  if (end == v || value < minimum || value > maximum) return false;
+  while (isspace(static_cast<unsigned char>(*end))) ++end;
+  return *end == ',' || *end == '}';
+}
+
+bool jsonBooleanValue(const String& s, const char* key) {
+  const char* v = jsonValue(s, key);
+  if (!v) return false;
+  const char* end = nullptr;
+  if (!strncmp(v, "true", 4)) end = v + 4;
+  else if (!strncmp(v, "false", 5)) end = v + 5;
+  else return false;
+  while (isspace(static_cast<unsigned char>(*end))) ++end;
+  return *end == ',' || *end == '}';
+}
+
+bool jsonObjectComplete(const String& s) {
+  int first = 0;
+  int last = s.length() - 1;
+  while (first <= last && isspace(static_cast<unsigned char>(s[first]))) ++first;
+  while (last >= first && isspace(static_cast<unsigned char>(s[last]))) --last;
+  return first <= last && s[first] == '{' && s[last] == '}';
+}
+
+bool validLaneList(const char* text) {
+  const char* p = text;
+  uint8_t count = 0;
+  while (*p) {
+    if (count >= RoleInfo::MAX_LANES) return false;
+    char* end = nullptr;
+    const long number = strtol(p, &end, 10);
+    if (end == p || number < 1 || number > RoleInfo::MAX_LANES || *end != ',') return false;
+    p = end + 1;
+    const char state = *p++;
+    if (state != 'w' && state != 'r' && state != 's' && state != 'i') return false;
+    if (*p++ != ',') return false;
+    const long timeMs = strtol(p, &end, 10);
+    if (end == p || timeMs < -1 || timeMs > INT32_MAX ||
+        (state == 's' ? timeMs < 0 : timeMs != -1)) {
+      return false;
+    }
+    p = end;
+    if (*p == ';') ++p;
+    else if (*p) return false;
+    ++count;
+  }
+  return true;
+}
+
+bool validDisplayEnvelope(const String& body, char* role, size_t roleSize,
+                          char* state, size_t stateSize, char* mode, size_t modeSize,
+                          char* session, size_t sessionSize, char* sequence, size_t sequenceSize) {
+  if (!jsonObjectComplete(body) ||
+      !jsonSimpleString(body, "role", role, roleSize) ||
+      !jsonSimpleString(body, "state", state, stateSize) ||
+      !jsonSimpleString(body, "operating_mode", mode, modeSize) ||
+      !jsonSimpleString(body, "mode_session_id", session, sessionSize) ||
+      !jsonSimpleString(body, "state_seq", sequence, sequenceSize) ||
+      !sequence[0]) {
+    return false;
+  }
+  const bool validRole = !strcmp(role, "none") || !strcmp(role, "starter") ||
+      !strcmp(role, "finish") || !strcmp(role, "lane") ||
+      !strcmp(role, "range") || !strcmp(role, "info");
+  const bool validState = !strcmp(state, "ready") || !strcmp(state, "running") ||
+      !strcmp(state, "stopped") || !strcmp(state, "inactive");
+  const bool validMode = !strcmp(mode, "demo") || !strcmp(mode, "official");
+  const char* requiredKeys[] = {
+    "lane", "run", "attempt", "demo_round", "assignable_max_lane", "allow_info",
+    "elapsed_ms", "time_ms", "last_ms", "last_run", "last_attempt",
+    "name", "discipline", "last_name", "max_lane", "combo", "shutdown"
+  };
+  for (const char* key : requiredKeys) {
+    if (!jsonValue(body, key)) return false;
+  }
+  if (!jsonIntegerValue(body, "run", false, 0, LONG_MAX) ||
+      !jsonIntegerValue(body, "attempt", false, 1, LONG_MAX) ||
+      !jsonIntegerValue(body, "demo_round", false, 0, LONG_MAX) ||
+      !jsonIntegerValue(body, "assignable_max_lane", false, 0, RoleInfo::MAX_LANES) ||
+      !jsonIntegerValue(body, "max_lane", false, 0, RoleInfo::MAX_LANES) ||
+      !jsonIntegerValue(body, "lane", true, 0, RoleInfo::MAX_LANES) ||
+      !jsonIntegerValue(body, "elapsed_ms", true, 0, LONG_MAX) ||
+      !jsonIntegerValue(body, "time_ms", true, 0, LONG_MAX) ||
+      !jsonIntegerValue(body, "last_ms", true, 0, LONG_MAX) ||
+      !jsonIntegerValue(body, "last_run", true, 0, LONG_MAX) ||
+      !jsonIntegerValue(body, "last_attempt", true, 1, LONG_MAX) ||
+      !jsonIntegerValue(body, "combo", false, 0, 1) ||
+      !jsonBooleanValue(body, "allow_info") ||
+      !jsonBooleanValue(body, "shutdown") ||
+      !jsonStringValue(body, "name") ||
+      !jsonStringValue(body, "discipline") ||
+      !jsonStringValue(body, "last_name")) {
+    return false;
+  }
+  if (!strcmp(role, "lane")) {
+    if (!jsonIntegerValue(body, "lane", false, 1, RoleInfo::MAX_LANES)) return false;
+  }
+  if (!strcmp(role, "none") && !jsonStringValue(body, "pending_lane")) return false;
+  if (!validRole || !validState || !validMode) return false;
+  if (!strcmp(role, "starter") || !strcmp(role, "finish") || !strcmp(role, "info")) {
+    char lanes[256];
+    if (!jsonSimpleString(body, "lanes", lanes, sizeof(lanes)) || !validLaneList(lanes)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void recordDisplayPollFailure(const char* reason, int code) {
+  displayPollFailed = true;
+  ++displayPollFailureCount;
+  const uint32_t now = millis();
+  if (!displayFailureActive || now - lastDisplayFailureLogMs >= 5000) {
+    const bool wifiUp = WiFi.status() == WL_CONNECTED;
+    device_log::addf("display poll failed reason=%s wifi=%u rssi=%d http=%d count=%lu",
+                     reason, wifiUp ? 1u : 0u, wifiUp ? WiFi.RSSI() : 0, code,
+                     static_cast<unsigned long>(displayPollFailureCount));
+    lastDisplayFailureLogMs = now;
+  }
+  displayFailureActive = true;
+}
+
+void recordDisplayPollSuccess() {
+  displayPollFailed = false;
+  if (displayFailureActive) {
+    device_log::addf("display poll recovered after %lu failures",
+                     static_cast<unsigned long>(displayPollFailureCount));
+  }
+  displayPollFailureCount = 0;
+  displayFailureActive = false;
+}
+
+uint8_t cachedRole() {
+  portENTER_CRITICAL(&roleMux);
+  const uint8_t role = roleState.role;
+  portEXIT_CRITICAL(&roleMux);
+  return role;
 }
 
 int32_t jsonInt(const String& s, const char* key, int32_t fallback) {
@@ -503,8 +776,8 @@ void jsonStr(const String& s, const char* key, char* out, size_t size) {
 // Holt Rolle und Anzeigedaten (GET /api/display?mac=...). Gibt die aktuelle Rolle zurueck.
 uint8_t pollDisplay() {
   if (WiFi.status() != WL_CONNECTED) {
-    displayPollFailed = true;
-    return RoleInfo::NONE;
+    recordDisplayPollFailure("wifi_disconnected", 0);
+    return cachedRole();
   }
   char since[sizeof(displaySeq)];
   portENTER_CRITICAL(&roleMux);
@@ -520,20 +793,33 @@ uint8_t pollDisplay() {
     url += "&wait_ms=" + String(cfg::Net::DISPLAY_LONG_POLL_WAIT_MS) + "&since=" + since;
   }
   if (!http.begin(url)) {
-    displayPollFailed = true;
-    return roleState.role;
+    recordDisplayPollFailure("http_begin", 0);
+    return cachedRole();
   }
   if (creds.key[0]) http.addHeader("X-Api-Key", creds.key);
+  const int64_t requestStartedUs = esp_timer_get_time();
   int code = http.GET();
   String body = code == 200 ? http.getString() : String();
   http.end();
   forgetIp(code);
   if (code != 200) {
-    displayPollFailed = true;
-    return roleState.role;
+    recordDisplayPollFailure("http_response", code);
+    return cachedRole();
   }
-  displayPollFailed = false;
-  lastServerOkMs = millis() | 1;  // nie 0: 0 heisst "noch keine Antwort"
+
+  char roleText[12];
+  char stateText[12];
+  char modeText[12];
+  char responseSession[40];
+  char responseSeq[sizeof(displaySeq)];
+  if (!validDisplayEnvelope(body, roleText, sizeof(roleText), stateText, sizeof(stateText),
+                            modeText, sizeof(modeText), responseSession,
+                            sizeof(responseSession), responseSeq, sizeof(responseSeq))) {
+    recordDisplayPollFailure("invalid_payload", code);
+    return cachedRole();
+  }
+  recordDisplayPollSuccess();
+  lastServerOkMs = millis() | 1;  // nicht 0: 0 bedeutet "noch keine gueltige Antwort"
   if (jsonBool(body, "shutdown")) {
     device_log::addf("shutdown request received");
     shutdownRequestedFlag = true;
@@ -559,18 +845,57 @@ uint8_t pollDisplay() {
   }
 
   RoleInfo r;
-  char roleText[12];
-  jsonStr(body, "role", roleText, sizeof(roleText));
   r.role = !strcmp(roleText, "starter") ? RoleInfo::STARTER
          : !strcmp(roleText, "finish")  ? RoleInfo::FINISH
          : !strcmp(roleText, "lane")    ? RoleInfo::LANE
          : !strcmp(roleText, "range")   ? RoleInfo::RANGE
          : !strcmp(roleText, "info")    ? RoleInfo::INFO
                                         : RoleInfo::NONE;
+  r.demoMode = !strcmp(modeText, "demo");
+  strlcpy(r.modeSessionId, responseSession, sizeof(r.modeSessionId));
+  jsonStr(body, "release_notice_id", r.releaseNoticeId, sizeof(r.releaseNoticeId));
+  r.demoRound = static_cast<uint16_t>(constrain(jsonInt(body, "demo_round", 0), 0, 65535));
+  r.assignableMaxLane = static_cast<uint8_t>(
+      constrain(jsonInt(body, "assignable_max_lane", RoleInfo::MAX_LANES), 0, RoleInfo::MAX_LANES));
+  r.allowInfo = !jsonValue(body, "allow_info") || jsonBool(body, "allow_info");
+
+  bool modeChanged = false;
+  bool newReleaseNotice = false;
+  portENTER_CRITICAL(&modeMux);
+  if (strcmp(persistedModeSessionId, r.modeSessionId) != 0 ||
+      persistedDemoMode != r.demoMode) {
+    strlcpy(persistedModeSessionId, r.modeSessionId, sizeof(persistedModeSessionId));
+    persistedDemoMode = r.demoMode;
+    modeChanged = true;
+  }
+  if (r.releaseNoticeId[0] && strcmp(persistedNoticeId, r.releaseNoticeId) != 0) {
+    strlcpy(persistedNoticeId, r.releaseNoticeId, sizeof(persistedNoticeId));
+    strlcpy(activeNoticeId, r.releaseNoticeId, sizeof(activeNoticeId));
+    activeNoticeUntilMs = millis() + cfg::Timing::RELEASE_NOTICE_MS;
+    newReleaseNotice = true;
+  }
+  r.releaseNoticeUntilMs = activeNoticeUntilMs;
+  portEXIT_CRITICAL(&modeMux);
+  if (modeChanged || newReleaseNotice) {
+    Preferences p;
+    p.begin("cred", false);
+    if (modeChanged) {
+      p.putString("modeSess", persistedModeSessionId);
+      p.putBool("modeDemo", persistedDemoMode);
+    }
+    if (newReleaseNotice) p.putString("modeNotice", persistedNoticeId);
+    p.end();
+  }
+  button::setModeContext(r.demoMode, r.modeSessionId);
+  if (newReleaseNotice) {
+    portENTER_CRITICAL(&modeAckMux);
+    modeAckRequest.pending = true;
+    strlcpy(modeAckRequest.modeSessionId, r.modeSessionId, sizeof(modeAckRequest.modeSessionId));
+    strlcpy(modeAckRequest.releaseNoticeId, r.releaseNoticeId, sizeof(modeAckRequest.releaseNoticeId));
+    portEXIT_CRITICAL(&modeAckMux);
+  }
   r.rangeWarn = (int8_t)constrain(jsonInt(body, "rssi_warn", -75), -127, 0);
   r.rangeCrit = (int8_t)constrain(jsonInt(body, "rssi_crit", -85), -127, 0);
-  char stateText[12];
-  jsonStr(body, "state", stateText, sizeof(stateText));
   r.state = !strcmp(stateText, "running")  ? RoleInfo::RUNNING
           : !strcmp(stateText, "stopped")  ? RoleInfo::STOPPED
           : !strcmp(stateText, "inactive") ? RoleInfo::INACTIVE
@@ -582,10 +907,16 @@ uint8_t pollDisplay() {
   jsonStr(body, "pending_lane", pendingText, sizeof(pendingText));
   r.pendingLane = !strcmp(pendingText, "starter") ? RoleInfo::PENDING_STARTER
                 : !strcmp(pendingText, "ziel")    ? RoleInfo::PENDING_FINISH
+                : !strcmp(pendingText, "info")    ? RoleInfo::PENDING_INFO
                                                   : (uint8_t)atoi(pendingText);
+  if (r.role != RoleInfo::NONE || r.pendingLane != 0) {
+    portENTER_CRITICAL(&wifiProfileMux);
+    manualWifiOverride = false;
+    portEXIT_CRITICAL(&wifiProfileMux);
+  }
   r.run = (uint16_t)jsonInt(body, "run", 0);
   r.attempt = (uint16_t)jsonInt(body, "attempt", 1);
-  jsonStr(body, "state_seq", displaySeq, sizeof(displaySeq));
+  strlcpy(displaySeq, responseSeq, sizeof(displaySeq));
   r.elapsedMs = jsonInt(body, "elapsed_ms", 0);
   r.timeMs = jsonInt(body, "time_ms", -1);
   r.lastMs = jsonInt(body, "last_ms", -1);
@@ -689,6 +1020,11 @@ uint8_t pollDisplay() {
   }
   bool same = roleValid && r.role == roleState.role && r.state == roleState.state &&
               r.pendingLane == roleState.pendingLane &&
+              r.demoMode == roleState.demoMode && r.demoRound == roleState.demoRound &&
+              r.assignableMaxLane == roleState.assignableMaxLane && r.allowInfo == roleState.allowInfo &&
+              !strcmp(r.modeSessionId, roleState.modeSessionId) &&
+              !strcmp(r.releaseNoticeId, roleState.releaseNoticeId) &&
+              r.releaseNoticeUntilMs == roleState.releaseNoticeUntilMs &&
               r.lane == roleState.lane && r.run == roleState.run && r.attempt == roleState.attempt &&
               r.timeMs == roleState.timeMs && r.lastMs == roleState.lastMs &&
               r.lastRun == roleState.lastRun && r.lastAttempt == roleState.lastAttempt &&
@@ -713,6 +1049,7 @@ uint8_t pollDisplay() {
   r.seq = roleState.seq + (same ? 0 : 1);
   roleState = r;
   roleValid = true;
+  lastValidDisplayPollStartedUs = requestStartedUs;
   portEXIT_CRITICAL(&roleMux);
 #if DBG
   if (!same) {
@@ -749,6 +1086,12 @@ DeliveryResult deliver(const Event& e) {
   for (int attempt = 1; attempt <= cfg::Net::RETRY_COUNT; attempt++) {
     int code = e.abortRun ? postAbortRun(e) : postTrigger(e, ts);
     if (code == 200) {
+      portENTER_CRITICAL(&qMux);
+      if (e.pressUs >= lastDeliveredPressUs) {
+        lastDeliveredPressUs = e.pressUs;
+        lastDeliveredAtUs = esp_timer_get_time();
+      }
+      portEXIT_CRITICAL(&qMux);
       if (e.abortRun) {
         portENTER_CRITICAL(&qMux);
         if (abortPressUs == e.pressUs) abortResult = AbortStatus::CONFIRMED;
@@ -758,10 +1101,19 @@ DeliveryResult deliver(const Event& e) {
       return DeliveryResult::SENT;
     }
     if (code == 409 && !e.abortRun) {  // Duplikat: Server kennt das Event bereits
+      portENTER_CRITICAL(&qMux);
+      if (e.pressUs >= lastDeliveredPressUs) {
+        lastDeliveredPressUs = e.pressUs;
+        lastDeliveredAtUs = esp_timer_get_time();
+      }
+      portEXIT_CRITICAL(&qMux);
       logLine(e.id, attempt, code, "sent");
       return DeliveryResult::SENT;
     }
     if (code >= 400 && code < 500) {
+      portENTER_CRITICAL(&qMux);
+      if (e.pressUs >= lastRejectedPressUs) lastRejectedPressUs = e.pressUs;
+      portEXIT_CRITICAL(&qMux);
       if (e.abortRun) {
         portENTER_CRITICAL(&qMux);
         if (abortPressUs == e.pressUs) abortResult = AbortStatus::FAILED;
@@ -791,10 +1143,20 @@ bool badWifiConfigured() { return creds.ssid2[0] != '\0'; }
 bool wantBadWifi() {
   if (!badWifiConfigured()) return false;
   portENTER_CRITICAL(&roleMux);
-  bool want = roleValid &&
+  const bool roleAssigned = roleValid &&
+      (roleState.role != RoleInfo::NONE || roleState.pendingLane != 0);
+  const bool roleNeedsBad = roleValid &&
       ((roleState.role != RoleInfo::NONE && roleState.role != RoleInfo::INFO) ||
-       roleState.pendingLane != 0);
+       (roleState.pendingLane != 0 && roleState.pendingLane != RoleInfo::PENDING_INFO));
   portEXIT_CRITICAL(&roleMux);
+  portENTER_CRITICAL(&wifiProfileMux);
+  if (roleAssigned) {
+    manualWifiOverride = false;
+    portEXIT_CRITICAL(&wifiProfileMux);
+    return roleNeedsBad;
+  }
+  const bool want = manualWifiOverride ? manualWifiTargetBad : false;
+  portEXIT_CRITICAL(&wifiProfileMux);
   return want;
 }
 
@@ -812,8 +1174,44 @@ void connectProfile(bool bad, bool usePending) {
 // Feste Wartezeit zwischen Verbindungsversuchen (gewollt: alle 5 s, kein wachsender Abstand).
 uint32_t wifiRetryDelay(uint8_t) { return cfg::Net::WIFI_RETRY_MS; }
 
+bool peekModeAck(ModeAckRequest& out) {
+  portENTER_CRITICAL(&modeAckMux);
+  out = modeAckRequest;
+  const bool pending = modeAckRequest.pending;
+  portEXIT_CRITICAL(&modeAckMux);
+  return pending;
+}
+
+void completeModeAck(const ModeAckRequest& sent) {
+  portENTER_CRITICAL(&modeAckMux);
+  if (modeAckRequest.pending &&
+      !strcmp(modeAckRequest.modeSessionId, sent.modeSessionId) &&
+      !strcmp(modeAckRequest.releaseNoticeId, sent.releaseNoticeId)) {
+    modeAckRequest.pending = false;
+  }
+  portEXIT_CRITICAL(&modeAckMux);
+}
+
+bool peekManualAssignment(ManualAssignmentRequest& out) {
+  portENTER_CRITICAL(&manualAssignmentMux);
+  out = manualAssignmentRequest;
+  const bool pending = manualAssignmentRequest.pending;
+  portEXIT_CRITICAL(&manualAssignmentMux);
+  return pending;
+}
+
+void completeManualAssignment(bool success) {
+  portENTER_CRITICAL(&manualAssignmentMux);
+  manualAssignmentRequest.pending = false;
+  manualAssignmentStatusState = success ? ManualAssignmentStatus::SUCCEEDED
+                                        : ManualAssignmentStatus::FAILED;
+  portEXIT_CRITICAL(&manualAssignmentMux);
+}
+
 void netTask(void*) {
   uint32_t lastWifiTryMs = 0;
+  uint32_t lastModeAckMs = 0;
+  uint32_t lastManualAssignmentMs = 0;
   uint8_t failedTries = 0;
   bool onBadWifi = false;
   bool tryPending = false;  // gerade mit den vorgemerkten WLAN-Daten verbinden
@@ -822,6 +1220,7 @@ void netTask(void*) {
     if (wantBad != onBadWifi) {
       // Rollenwechsel: sofort ins passende WLAN, auch wenn es noch nicht erreichbar ist
       onBadWifi = wantBad;
+      connectedProfileBad = onBadWifi;
       reregisterNow = true;
       lastWifiTryMs = millis();
       tryPending = false;
@@ -850,6 +1249,27 @@ void netTask(void*) {
       if (pend.valid) tryPending = !tryPending;
       else tryPending = false;
       connectProfile(onBadWifi, tryPending);
+    }
+    ModeAckRequest ack;
+    if (WiFi.status() == WL_CONNECTED && millis() - lastModeAckMs >= 500 &&
+        peekModeAck(ack)) {
+      lastModeAckMs = millis();
+      const int code = postModeAck(ack);
+      if (code == 200 || code == 409) completeModeAck(ack);
+      else if (code >= 400 && code < 500 && code != 404) completeModeAck(ack);
+    }
+    ManualAssignmentRequest assignment;
+    if (WiFi.status() == WL_CONNECTED && millis() - lastManualAssignmentMs >= 500 &&
+        peekManualAssignment(assignment)) {
+      lastManualAssignmentMs = millis();
+      const int code = postManualAssignment(assignment);
+      if (code == 200) {
+        completeManualAssignment(true);
+        pollNow = true;
+      } else if (code >= 400 && code < 500) {
+        completeManualAssignment(false);
+        device_log::addf("manual function assignment rejected http=%d", code);
+      }
     }
     Event e;
     if (peek(e)) {
@@ -921,6 +1341,7 @@ void postInfoAcknowledge() {
   char body[64];
   snprintf(body, sizeof(body), "{\"mac\":\"%s\"}", deviceMac.c_str());
   const int code = http.POST(body);
+  forgetIp(code);
   uint8_t acknowledged = 0;
   if (code == 200) {
     const String response = http.getString();
@@ -1037,10 +1458,19 @@ void displayTask(void*) {
   uint32_t lastPollMs = 0;
   uint8_t role = RoleInfo::NONE;
   for (;;) {
-    uint32_t interval = displaySeq[0] && !displayPollFailed
-                            ? cfg::Net::DISPLAY_LONG_POLL_RETRY_MS
-                            : role != RoleInfo::NONE ? cfg::Net::DISPLAY_POLL_MS
-                                                     : cfg::Net::DISPLAY_POLL_IDLE_MS;
+    uint32_t interval = role != RoleInfo::NONE ? cfg::Net::DISPLAY_POLL_MS
+                                               : cfg::Net::DISPLAY_POLL_IDLE_MS;
+    if (displayPollFailed) {
+      uint32_t retryMs = cfg::Net::DISPLAY_LONG_POLL_RETRY_MS;
+      for (uint32_t failure = 1;
+           failure < displayPollFailureCount && retryMs < cfg::Net::DISPLAY_POLL_MS;
+           ++failure) {
+        retryMs *= 2;
+      }
+      interval = retryMs < cfg::Net::DISPLAY_POLL_MS ? retryMs : cfg::Net::DISPLAY_POLL_MS;
+    } else if (displaySeq[0]) {
+      interval = cfg::Net::DISPLAY_LONG_POLL_RETRY_MS;
+    }
     if (pollNow || millis() - lastPollMs >= interval) {
       pollNow = false;
       lastPollMs = millis();
@@ -1055,31 +1485,36 @@ void displayTask(void*) {
 void begin() {
   bootId = esp_random();
   loadCreds();
+  button::setModeContext(persistedDemoMode, persistedModeSessionId);
+  portENTER_CRITICAL(&roleMux);
+  roleState.demoMode = persistedDemoMode;
+  strlcpy(roleState.modeSessionId, persistedModeSessionId, sizeof(roleState.modeSessionId));
+  portEXIT_CRITICAL(&roleMux);
   WiFi.mode(WIFI_STA);
   // Ohne WLAN-Energiesparen antwortet der Chip sofort statt erst im naechsten Beacon-Intervall
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   // Auch WPA/WPA2-Mischbetrieb akzeptieren (sonst Abbruch mit Grund 211)
   WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
-  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
     hasSntpSync = false;
+    device_log::addf("WiFi disconnected reason=%u", info.wifi_sta_disconnected.reason);
+#if DBG
+    Serial.printf("[WIFI] getrennt, Grund=%d (2=Auth, 15=4-Wege-Handshake, 201=SSID nicht gefunden, 202=Auth fehlgeschlagen)\n",
+                  info.wifi_sta_disconnected.reason);
+#endif
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
     hasSntpSync = false;
     esp_sntp_restart();
-  }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
-#if DBG
-  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
-    device_log::addf("WiFi disconnected reason=%u", info.wifi_sta_disconnected.reason);
-    Serial.printf("[WIFI] getrennt, Grund=%d (2=Auth, 15=4-Wege-Handshake, 201=SSID nicht gefunden, 202=Auth fehlgeschlagen)\n",
-                  info.wifi_sta_disconnected.reason);
-  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
     device_log::addf("WiFi connected rssi=%d", WiFi.RSSI());
+#if DBG
     Serial.printf("[WIFI] verbunden: SSID=%s IP=%s RSSI=%d Kanal=%ld\n", WiFi.SSID().c_str(),
                   WiFi.localIP().toString().c_str(), WiFi.RSSI(), (long)WiFi.channel());
+#endif
   }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
   device_log::addf("WiFi connecting");
+#if DBG
   Serial.printf("[WIFI] suche SSID=\"%s\" (%u Zeichen Passwort)\n", creds.ssid,
                 (unsigned)strlen(creds.pass));
 #endif
@@ -1117,9 +1552,35 @@ void begin() {
   xTaskCreate(housekeepingTask, "housekeeping", 8192, nullptr, 1, nullptr);
 }
 
-bool enqueueEvent(int64_t pressUs, bool abortRun) {
+bool enqueueEvent(int64_t pressUs, bool abortRun,
+                  const bool* capturedDemoMode = nullptr,
+                  const char* capturedModeSessionId = nullptr) {
   uint32_t id = ++counter;
   const int64_t epochMs = abortRun ? 0 : epochMsFor(pressUs);
+  Event event{};
+  event.id = id;
+  event.pressUs = pressUs;
+  event.abortRun = abortRun;
+  event.epochMs = epochMs;
+  if (capturedDemoMode) {
+    event.demoMode = *capturedDemoMode;
+    strlcpy(event.modeSessionId, capturedModeSessionId ? capturedModeSessionId : "",
+            sizeof(event.modeSessionId));
+  } else {
+    portENTER_CRITICAL(&roleMux);
+    const bool haveMode = roleValid && roleState.modeSessionId[0];
+    if (haveMode) {
+      event.demoMode = roleState.demoMode;
+      strlcpy(event.modeSessionId, roleState.modeSessionId, sizeof(event.modeSessionId));
+    }
+    portEXIT_CRITICAL(&roleMux);
+    if (!haveMode) {
+      portENTER_CRITICAL(&modeMux);
+      event.demoMode = persistedDemoMode;
+      strlcpy(event.modeSessionId, persistedModeSessionId, sizeof(event.modeSessionId));
+      portEXIT_CRITICAL(&modeMux);
+    }
+  }
   bool queuedOk = false;
   bool overflow = false;
   portENTER_CRITICAL(&qMux);
@@ -1127,7 +1588,7 @@ bool enqueueEvent(int64_t pressUs, bool abortRun) {
     queueOverflow = true;
     overflow = true;
   } else if (cfg::Net::ENABLE_OFFLINE_QUEUE || qCount == 0) {
-    queue[(qHead + qCount) % cfg::Net::QUEUE_MAX] = {id, pressUs, abortRun, epochMs, false};
+    queue[(qHead + qCount) % cfg::Net::QUEUE_MAX] = event;
     qCount++;
     queuedOk = true;
   }
@@ -1138,6 +1599,10 @@ bool enqueueEvent(int64_t pressUs, bool abortRun) {
 
 bool sendTrigger(int64_t pressUs) {
   return enqueueEvent(pressUs, false);
+}
+
+bool sendTrigger(int64_t pressUs, bool demoMode, const char* modeSessionId) {
+  return enqueueEvent(pressUs, false, &demoMode, modeSessionId);
 }
 
 bool sendAbortRun(int64_t pressUs) {
@@ -1152,6 +1617,67 @@ bool sendAbortRun(int64_t pressUs) {
     portEXIT_CRITICAL(&qMux);
   }
   return queued;
+}
+
+bool sendAbortRun(int64_t pressUs, bool demoMode, const char* modeSessionId) {
+  portENTER_CRITICAL(&qMux);
+  abortPressUs = pressUs;
+  abortResult = AbortStatus::PENDING;
+  portEXIT_CRITICAL(&qMux);
+  const bool queued = enqueueEvent(pressUs, true, &demoMode, modeSessionId);
+  if (!queued) {
+    portENTER_CRITICAL(&qMux);
+    if (abortPressUs == pressUs) abortResult = AbortStatus::FAILED;
+    portEXIT_CRITICAL(&qMux);
+  }
+  return queued;
+}
+
+bool requestManualAssignment(const char* lane) {
+  if (!lane || !lane[0]) return false;
+  ManualAssignmentRequest request{};
+  request.pending = true;
+  strlcpy(request.lane, lane, sizeof(request.lane));
+  portENTER_CRITICAL(&roleMux);
+  const bool haveMode = roleValid && roleState.modeSessionId[0];
+  if (haveMode) {
+    request.demoMode = roleState.demoMode;
+    strlcpy(request.modeSessionId, roleState.modeSessionId, sizeof(request.modeSessionId));
+  }
+  portEXIT_CRITICAL(&roleMux);
+  if (!haveMode) {
+    portENTER_CRITICAL(&modeMux);
+    request.demoMode = persistedDemoMode;
+    strlcpy(request.modeSessionId, persistedModeSessionId, sizeof(request.modeSessionId));
+    portEXIT_CRITICAL(&modeMux);
+  }
+  portENTER_CRITICAL(&manualAssignmentMux);
+  if (manualAssignmentRequest.pending) {
+    portEXIT_CRITICAL(&manualAssignmentMux);
+    return false;
+  }
+  manualAssignmentRequest = request;
+  manualAssignmentStatusState = ManualAssignmentStatus::PENDING;
+  portEXIT_CRITICAL(&manualAssignmentMux);
+  return true;
+}
+
+ManualAssignmentStatus manualAssignmentStatus() {
+  portENTER_CRITICAL(&manualAssignmentMux);
+  const ManualAssignmentStatus status = manualAssignmentStatusState;
+  portEXIT_CRITICAL(&manualAssignmentMux);
+  return status;
+}
+
+bool toggleWifiProfile(bool& nowBadProfile) {
+  if (!badWifiConfigured()) return false;
+  portENTER_CRITICAL(&wifiProfileMux);
+  const bool current = manualWifiOverride ? manualWifiTargetBad : connectedProfileBad;
+  manualWifiTargetBad = !current;
+  manualWifiOverride = true;
+  nowBadProfile = manualWifiTargetBad;
+  portEXIT_CRITICAL(&wifiProfileMux);
+  return true;
 }
 
 AbortStatus abortStatus(int64_t pressUs) {
@@ -1241,9 +1767,41 @@ bool roleInfo(RoleInfo& out) {
   return ok;
 }
 
+bool roleInfoAfter(int64_t pollStartedAfterUs, RoleInfo& out) {
+  portENTER_CRITICAL(&roleMux);
+  const bool updated = roleValid && lastValidDisplayPollStartedUs > pollStartedAfterUs;
+  if (updated) out = roleState;
+  portEXIT_CRITICAL(&roleMux);
+  return updated;
+}
+
+bool triggerDeliveredSince(int64_t pressUs, int64_t& deliveredAtUs) {
+  portENTER_CRITICAL(&qMux);
+  const bool delivered = lastDeliveredPressUs >= pressUs;
+  if (delivered) deliveredAtUs = lastDeliveredAtUs;
+  portEXIT_CRITICAL(&qMux);
+  return delivered;
+}
+
+bool triggerRejectedSince(int64_t pressUs) {
+  portENTER_CRITICAL(&qMux);
+  const bool rejected = lastRejectedPressUs >= pressUs;
+  portEXIT_CRITICAL(&qMux);
+  return rejected;
+}
+
 bool serverOnline() {
   const uint32_t ok = lastServerOkMs;
   return ok != 0 && millis() - ok < cfg::Timing::OFFLINE_AFTER_MS;
+}
+
+bool wifiConnected() {
+  return WiFi.status() == WL_CONNECTED;
+}
+
+bool piReachable() {
+  const uint32_t contact = lastPiContactMs;
+  return contact != 0 && millis() - contact < cfg::Timing::OFFLINE_AFTER_MS;
 }
 
 uint8_t wifiLevel() {
