@@ -16,6 +16,7 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.25.2 | 2026-12-08 | 0.47.1 | Vollständige Ansichten wieder komplett auf das Display übertragen; reine Statusleistenaktualisierungen bleiben auf deren Zeilen begrenzt. |
 | v0.25.1 | 2026-12-07 | 0.47.1 | Lokale Rollenanzeige reagiert direkt auf eingereihte Zeitdrücke und bleibt bis zur gültigen Nachbestätigung stabil. Ungültige Statusantworten werden verworfen; WLAN- und Pi-Erreichbarkeit getrennt diagnostiziert. Offlinehinweis unterscheidet Verbindungszustände; Statusleistenaktualisierungen begrenzen sich auf deren Displayzeilen. |
 | v0.25.0 | 2026-12-07 | 0.47.0 | Unzugewiesene Taster lokal per 2-s-/5-s-Halten konfigurieren, WLAN-Profil per Dreifachklick wechseln und Betriebsmodus/Sitzung für offline gepufferte Ereignisse mitführen. Demoanzeige, nicht blockierende Freigabemeldung und deren Bestätigung; die Info-WLAN-Wahl per Langdruck entfällt. |
 | v0.24.10 | 2026-12-04 | 0.45.7 | Bei Serverausfall zeigen Start-, Bahn- und Zieleinlauf-Taster den Hinweis „Keine Serververbindung / Zeiten folgen spaeter“; Zeiten und Warnungen bleiben sichtbar. |

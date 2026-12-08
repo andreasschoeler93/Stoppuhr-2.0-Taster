@@ -16,7 +16,8 @@ void flush();
 void flushRows(int y, int h);
 
 // Untere Leiste mit Temperatur, Luftfeuchte, Buchstabe, Akku-Icon und WLAN.
-// Uebertraegt das Bild am Ende selbst.
-void renderBottomBar(uint16_t accent, char letter, const measure::Data& m);
+// Vollansichten uebertragen das ganze Bild; laufende Statusupdates nur die Leiste.
+void renderBottomBar(uint16_t accent, char letter, const measure::Data& m,
+                     bool fullRefresh = true);
 
 }  // namespace display

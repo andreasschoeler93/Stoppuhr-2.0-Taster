@@ -1,4 +1,4 @@
-# Taster – Firmware (v0.25.1)
+# Taster – Firmware (v0.25.2)
 
 Firmware für den Seeed XIAO ESP32-S3 (PlatformIO, Arduino-Framework). Der Taster misst den Zeitpunkt eines Tastendrucks
 auf die Mikrosekunde, schickt ihn per WLAN an den Pi (Repository `Stoppuhr`) und zeigt je nach Rolle Start, Bahn oder die Zuordnung an.
@@ -6,6 +6,7 @@ Kurze Antworten ohne erkannte Rolle werden eine Sekunde lang abgefangen, damit d
 Alle Rollen halten ihre Anzeigeabfrage kurz offen und erhalten Laufstatusänderungen sofort; ohne Unterstützung am Pi oder bei Verbindungsfehlern greift die normale Abfrage. Die Laufzeitmessung bleibt davon unberührt.
 
 Ab v0.25.1 zeigt der Taster gültige Start-, Bahn- und Zieleinlauf-Änderungen lokal an, ohne auf die Pi-Antwort zu warten. Eine lokale Vorschau bleibt bestehen, bis ein nach der bestätigten Zustellung gestarteter gültiger Statusabruf eintrifft; bei einer HTTP-4xx-Ablehnung wird sie zurückgenommen. Unvollständige oder ungültige `/api/display`-Antworten ändern weder Rolle noch Laufstatus. Die Offlineanzeige unterscheidet getrenntes WLAN, nicht erreichbaren Pi und eine erreichbare Pi-API mit ungültigem Status. Verbindungsdiagnosen enthalten WLAN-Status, RSSI und HTTP-Ergebnis; Statusleistenänderungen zeichnen nur noch die betreffenden Displayzeilen.
+Vollständige Ansichten übertragen ab v0.25.2 wieder den gesamten Bildspeicher; einzelne Aktualisierungen der Statusleiste übertragen weiterhin nur deren Zeilen.
 
 Versionsverlauf: [CHANGELOG.md](CHANGELOG.md).
 

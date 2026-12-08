@@ -98,7 +98,7 @@ void flushRows(int y, int h) {
   tft.drawRGBBitmap(0, y, gfx.getBuffer() + (size_t)y * cfg::Screen::W, cfg::Screen::W, h);
 }
 
-void renderBottomBar(uint16_t accent, char letter, const measure::Data& m) {
+void renderBottomBar(uint16_t accent, char letter, const measure::Data& m, bool fullRefresh) {
   if (!displayReady) return;
 
   int rectTop = bottomBarY() - 4;
@@ -140,7 +140,8 @@ void renderBottomBar(uint16_t accent, char letter, const measure::Data& m) {
 
   gfx.setCursor(x, baseline);
   gfx.print(text);
-  flushRows(rectTop, rectH);
+  if (fullRefresh) flush();
+  else flushRows(rectTop, rectH);
 }
 
 }  // namespace display

@@ -773,7 +773,7 @@ void loop() {
         functionScreenDrawn = false;
       }
     } else if (changed) {
-      display::renderBottomBar(cfg::Colors::SPLASH, assignLetter, m);
+      display::renderBottomBar(cfg::Colors::SPLASH, assignLetter, m, false);
     }
   } else if (haveRole) {
     // Rollenansicht: Vollbild bei Aenderung, sonst nur das Zeitfeld

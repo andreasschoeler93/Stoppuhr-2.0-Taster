@@ -739,7 +739,7 @@ void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m) 
 }
 
 void drawRoleBottomBar(const netlink::RoleInfo& ri, char letter, const measure::Data& m) {
-  display::renderBottomBar(ri.offline ? offlineBg(ri) : roleBg(ri), letter, m);
+  display::renderBottomBar(ri.offline ? offlineBg(ri) : roleBg(ri), letter, m, false);
 }
 
 void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
@@ -832,7 +832,7 @@ void drawInfo(const netlink::RoleInfo& ri, char letter, const measure::Data& m,
 
 void drawInfoBottomBar(const netlink::RoleInfo& ri, char letter,
                        const measure::Data& m, uint8_t alertIndex) {
-  display::renderBottomBar(infoBackground(ri, alertIndex), letter, m);
+  display::renderBottomBar(infoBackground(ri, alertIndex), letter, m, false);
 }
 
 void drawInfoClock(const netlink::RoleInfo& ri) {
