@@ -35,6 +35,9 @@ jobs:
       - name: Ausschalt-Langdruck testen
         run: ~/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-g++ -std=c++17 -fsyntax-only test/test_power_button.cpp
 
+      - name: Kontaktzeitstempel testen
+        run: ~/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-g++ -std=c++17 -fsyntax-only test/test_connection_timestamp.cpp
+
       - uses: actions/upload-artifact@v4
         with:
           name: firmware

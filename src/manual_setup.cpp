@@ -39,24 +39,42 @@ void functionAt(const netlink::RoleInfo& role, uint8_t index, char* function,
 
 }  // namespace
 
+void Controller::requestSelectedFunction(const netlink::RoleInfo& role) {
+  shortClickCount_ = 0;
+  const uint8_t count = functionCount(role);
+  if (count) functionIndex_ %= count;
+  char function[12];
+  char label[24];
+  functionAt(role, functionIndex_, function, sizeof(function), label, sizeof(label));
+  selectionActive_ = true;
+  if (netlink::requestManualAssignment(function)) {
+    device_log::addf("manual function preselection requested: %s", function);
+  } else {
+    device_log::addf("manual function preselection already pending");
+  }
+  beep::click();
+}
+
+void Controller::handleHold(int64_t pressUs, int64_t nowUs,
+                            const netlink::RoleInfo& role) {
+  if (pressUs <= 0 || nowUs - pressUs <
+                          static_cast<int64_t>(cfg::Timing::FUNCTION_CONFIRM_MS) * 1000 ||
+      confirmationPressUs_ == pressUs) {
+    return;
+  }
+  confirmationPressUs_ = pressUs;
+  requestSelectedFunction(role);
+}
+
 void Controller::handleRelease(int64_t pressUs, int64_t releaseUs,
                                const netlink::RoleInfo& role) {
   if (releaseUs <= pressUs) return;
   const int64_t heldMs = (releaseUs - pressUs) / 1000;
   if (heldMs >= cfg::Timing::FUNCTION_CONFIRM_MS) {
-    shortClickCount_ = 0;
-    const uint8_t count = functionCount(role);
-    if (count) functionIndex_ %= count;
-    char function[12];
-    char label[24];
-    functionAt(role, functionIndex_, function, sizeof(function), label, sizeof(label));
-    selectionActive_ = true;
-    if (netlink::requestManualAssignment(function)) {
-      device_log::addf("manual function preselection requested: %s", function);
-    } else {
-      device_log::addf("manual function preselection already pending");
+    if (confirmationPressUs_ != pressUs) {
+      requestSelectedFunction(role);
     }
-    beep::click();
+    confirmationPressUs_ = 0;
     return;
   }
   if (heldMs >= cfg::Timing::FUNCTION_SHORT_PRESS_MAX_MS) {

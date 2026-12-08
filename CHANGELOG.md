@@ -16,6 +16,7 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.25.6 | 2026-12-08 | 0.47.1 | Die Funktionsvormerkung wird beim Erreichen des vollen 5-s-Ladebalkens ausgelöst, nicht erst beim Loslassen. Falsche kurze Offlinewechsel nach erfolgreichen Pi-Kontakten durch fehlerhafte Zeitstempel vermeiden. |
 | v0.25.5 | 2026-12-08 | 0.47.1 | Bei unzugewiesenen Tastern wechselt ein kurzer Druck die Funktion; 5 s Halten merkt sie vor. Dreifachklick schaltet weiterhin das WLAN um. |
 | v0.25.4 | 2026-12-08 | 0.47.1 | Unzugewiesene Taster können nach gültiger Statusabfrage wieder Funktionen auswählen; Auswahlansicht verkleinert und nach oben verschoben. |
 | v0.25.3 | 2026-12-08 | 0.47.1 | DEMOMODUS wird nur in der Ansicht einer zugewiesenen Funktion gezeigt; unzugewiesene Taster bleiben in der Funktionsauswahl. |

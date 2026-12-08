@@ -316,6 +316,7 @@ void loop() {
                                 finishRole.pendingLane == 0;
   if (manualConfigMode) {
     while (button::pressed(&pressEvent)) {}
+    manualSetup.handleHold(button::downSinceUs(), esp_timer_get_time(), finishRole);
     int64_t releasedPressUs = 0;
     int64_t releaseTimeUs = 0;
     while (button::released(&releasedPressUs, &releaseTimeUs)) {

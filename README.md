@@ -1,4 +1,4 @@
-# Taster – Firmware (v0.25.5)
+# Taster – Firmware (v0.25.6)
 
 Firmware für den Seeed XIAO ESP32-S3 (PlatformIO, Arduino-Framework). Der Taster misst den Zeitpunkt eines Tastendrucks
 auf die Mikrosekunde, schickt ihn per WLAN an den Pi (Repository `Stoppuhr`) und zeigt je nach Rolle Start, Bahn oder die Zuordnung an.
@@ -10,6 +10,7 @@ Vollständige Ansichten übertragen ab v0.25.2 wieder den gesamten Bildspeicher;
 Der DEMOMODUS wird ab v0.25.3 nur in der Ansicht einer zugewiesenen Funktion angezeigt, nicht in der Funktionsauswahl eines unzugewiesenen Tasters.
 Ab v0.25.4 bleiben unzugewiesene Taster auch nach einer gültigen Pi-Statusantwort konfigurierbar; die Auswahlansicht ist kleiner gesetzt und nach oben verschoben.
 Ab v0.25.5 schaltet bei unzugewiesenen Tastern ein kurzer Druck zur nächsten Funktion; 5 Sekunden Halten merkt die gewählte Funktion vor. Der Dreifachklick zum WLAN-Wechsel bleibt erhalten; seine drei kurzen Tastendrücke schalten zugleich durch die Funktionen.
+Ab v0.25.6 wird die Vormerkung direkt beim Erreichen des vollen 5-Sekunden-Ladebalkens ausgelöst. Erfolgreiche Pi-Kontakte können nicht mehr durch einen in der Zukunft liegenden Zeitstempel kurzzeitig als offline erscheinen.
 
 Versionsverlauf: [CHANGELOG.md](CHANGELOG.md).
 

@@ -16,6 +16,7 @@
 #include "config.h"
 #include "beep.h"
 #include "button.h"
+#include "connection_timestamp.h"
 #include "device_log.h"
 #include "measurements.h"
 
@@ -281,7 +282,7 @@ String baseUrl() {
 // Bei Verbindungsfehler die Adresse beim naechsten Mal neu aufloesen.
 void forgetIp(int code) {
   if (code <= 0) piIp = 0;
-  else lastPiContactMs = millis() | 1;
+  else lastPiContactMs = contactTimestamp(millis());
 }
 
 bool peek(Event& e) {
@@ -819,7 +820,7 @@ uint8_t pollDisplay() {
     return cachedRole();
   }
   recordDisplayPollSuccess();
-  lastServerOkMs = millis() | 1;  // nicht 0: 0 bedeutet "noch keine gueltige Antwort"
+  lastServerOkMs = contactTimestamp(millis());
   if (jsonBool(body, "shutdown")) {
     device_log::addf("shutdown request received");
     shutdownRequestedFlag = true;
@@ -1792,7 +1793,7 @@ bool triggerRejectedSince(int64_t pressUs) {
 
 bool serverOnline() {
   const uint32_t ok = lastServerOkMs;
-  return ok != 0 && millis() - ok < cfg::Timing::OFFLINE_AFTER_MS;
+  return contactIsRecent(ok, millis(), cfg::Timing::OFFLINE_AFTER_MS);
 }
 
 bool wifiConnected() {
@@ -1801,7 +1802,7 @@ bool wifiConnected() {
 
 bool piReachable() {
   const uint32_t contact = lastPiContactMs;
-  return contact != 0 && millis() - contact < cfg::Timing::OFFLINE_AFTER_MS;
+  return contactIsRecent(contact, millis(), cfg::Timing::OFFLINE_AFTER_MS);
 }
 
 uint8_t wifiLevel() {
