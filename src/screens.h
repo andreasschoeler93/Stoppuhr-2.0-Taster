@@ -2,6 +2,7 @@
 
 #include "measurements.h"
 #include "netlink.h"
+#include "press_feedback.h"
 
 // Ansichten zeichnen das Vollbild; die Info-Uhr aktualisiert nur ihr Zeitfeld.
 namespace screens {
@@ -19,6 +20,7 @@ void drawFunctionSelection(char letter, const measure::Data& m, const char* func
                            uint32_t heldMs, const char* status);
 void drawWifiSwitch(char letter, const measure::Data& m, bool badProfile, bool configured);
 void drawReleaseNotice();
+void drawPressFeedback(PressFeedback::Kind kind, bool offline);
 
 // Rollenansicht "Start" bzw. "Bahn N" mit Zeit, Name, Disziplin und letzter Zeit.
 void drawRole(const netlink::RoleInfo& ri, char letter, const measure::Data& m);

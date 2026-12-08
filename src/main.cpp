@@ -17,6 +17,7 @@
 #include "measurements.h"
 #include "manual_setup.h"
 #include "netlink.h"
+#include "press_feedback.h"
 #include "press_gate.h"
 #include "power_button.h"
 #include "screens.h"
@@ -52,6 +53,7 @@ uint8_t shownPending = 0;
 int64_t pendingPressUs = 0;
 button::PressEvent pendingPressEvent;
 PressGate pressGate;
+PressFeedback pressFeedback;
 manual_setup::Controller manualSetup;
 // Offline-Stoppuhr (kein gueltiger Anzeigestatus vom Pi)
 bool offActive = false;
@@ -209,19 +211,6 @@ bool recordLocalPress(const netlink::RoleInfo& source, int64_t pressUs) {
   return changed;
 }
 
-void drawLocalPreviewImmediately() {
-  if (!localPreview.active || releaseNoticeDrawn || !display::ready()) return;
-  uiMode = UiMode::ROLE;
-  roleSeq = localPreview.role.seq;
-  screens::drawRole(localPreview.role, assignLetter, measure::data());
-  lastClockMs = millis();
-  const int64_t feedbackUs = esp_timer_get_time() - localPreview.pressUs;
-  if (feedbackUs > 50000) {
-    device_log::addf("local display feedback exceeded 50ms: %lu us",
-                     static_cast<unsigned long>(feedbackUs));
-  }
-}
-
 void applyLocalPreview(netlink::RoleInfo& ri) {
   if (!localPreview.active) return;
   if (netlink::triggerRejectedSince(localPreview.pressUs)) {
@@ -239,6 +228,26 @@ void applyLocalPreview(netlink::RoleInfo& ri) {
     }
   }
   if (ri.seq == localPreview.baseSeq) ri = localPreview.role;
+}
+
+void beginOnlineFeedback(const netlink::RoleInfo& role, int64_t pressUs) {
+  const netlink::RoleInfo& before =
+      localPreview.active && localPreview.baseSeq == role.seq ? localPreview.role : role;
+  const bool wasRunning = before.state == netlink::RoleInfo::RUNNING;
+  const bool changed = recordLocalPress(role, pressUs);
+  const PressFeedback::Kind kind = !changed ? PressFeedback::Kind::PRESS
+      : role.role == netlink::RoleInfo::STARTER && !wasRunning
+          ? PressFeedback::Kind::START : PressFeedback::Kind::STOP;
+  pressFeedback.begin(kind, pressUs);
+}
+
+bool roleViewComplete(const netlink::RoleInfo& ri) {
+  if (ri.role == netlink::RoleInfo::LANE &&
+      ri.state == netlink::RoleInfo::STOPPED && ri.timeMs < 0) return false;
+  for (uint8_t i = 0; i < ri.laneCount; ++i) {
+    if (ri.lanes[i].state == netlink::RoleInfo::STOPPED && ri.lanes[i].ms < 0) return false;
+  }
+  return true;
 }
 
 void drawRoleView(const netlink::RoleInfo& ri, const measure::Data& m) {
@@ -294,6 +303,7 @@ void loop() {
   static bool updateShown = false;
   uint8_t otaPct = 0;
   if (netlink::otaActive(otaPct)) {
+    pressFeedback.hidden();
     static uint32_t lastOtaDrawMs = 0;
     if (!updateShown || millis() - lastOtaDrawMs >= 250) {
       lastOtaDrawMs = millis();
@@ -368,7 +378,7 @@ void loop() {
       }
       if (pressGate.accept(pressUs, cfg::Net::TRIGGER_MIN_INTERVAL_MS) &&
           netlink::sendTrigger(pressUs, pressEvent.demoMode, pressEvent.modeSessionId)) {
-        if (recordLocalPress(finishRole, pressUs)) drawLocalPreviewImmediately();
+        beginOnlineFeedback(finishRole, pressUs);
         beep::click();
       }
     }
@@ -399,7 +409,10 @@ void loop() {
       pendingTriggered = false;
       longPressSent = false;
       pendingSent = true;
-      if (recordLocalPress(finishRole, pressUs)) drawLocalPreviewImmediately();
+      if (haveInputRole && (finishRole.role == netlink::RoleInfo::STARTER ||
+                            finishRole.role == netlink::RoleInfo::LANE)) {
+        beginOnlineFeedback(finishRole, pressUs);
+      }
       beep::click();
     }
   }
@@ -497,7 +510,10 @@ void loop() {
   if ((!offline || !finLike) && finPressN) {
     for (uint8_t i = 0; i < finPressN; i++) {
       const button::PressEvent& event = finPress[i];
-      if (netlink::sendTrigger(event.pressTimeUs, event.demoMode, event.modeSessionId)) beep::click();
+      if (netlink::sendTrigger(event.pressTimeUs, event.demoMode, event.modeSessionId)) {
+        beginOnlineFeedback(ri, event.pressTimeUs);
+        beep::click();
+      }
     }
   }
   if (offline && finLike) {
@@ -512,9 +528,11 @@ void loop() {
         offFinCount = 0;
         offStartUs = us;
         if (isStarter) offRun = offNextRun++;
+        pressFeedback.begin(PressFeedback::Kind::START, us);
         beep::click();
       } else if (netlink::sendTrigger(us, event.demoMode, event.modeSessionId)) {
         offFinMs[offFinCount++] = (int32_t)((us - offStartUs) / 1000);
+        pressFeedback.begin(PressFeedback::Kind::STOP, us);
         beep::click();
       } else {
         continue;
@@ -545,9 +563,11 @@ void loop() {
           offStartUs = pendingPressUs;
           offStopMs = -1;
           if (isStarter) offRun = offNextRun++;
+          pressFeedback.begin(PressFeedback::Kind::START, pendingPressUs);
         } else if (sinceStartMs >= minRunMs) {
           offRunning = false;
           offStopMs = (int32_t)sinceStartMs;
+          pressFeedback.begin(PressFeedback::Kind::STOP, pendingPressUs);
         }
       }
       pendingTriggered = true;
@@ -662,6 +682,7 @@ void loop() {
       localShutdownRequested = true;
     }
     if (shutdownNoticeShown) {
+      pressFeedback.hidden();
       const uint8_t remaining = power_button::secondsRemaining(heldMs);
       const bool red = shutdownBlocked || (millis() / 500) % 2 == 0;
       if (remaining != drawnShutdownSeconds || shutdownBlocked != drawnShutdownBlocked ||
@@ -678,6 +699,7 @@ void loop() {
 
   const bool overflowWarning = netlink::queueOverflowed() || button::overflowed();
   if (overflowWarning) {
+    pressFeedback.hidden();
     static uint32_t lastDrawMs = 0;
     static uint32_t lastWarningMs = 0;
     static bool warned = false;
@@ -718,6 +740,7 @@ void loop() {
   const bool showHoldWarning = holdingStarter &&
       showStarterHoldWarning(esp_timer_get_time() - pendingPressUs, cfg::Timing::STARTER_HOLD_WARNING_MS);
   if (showHoldWarning || showAbortNotice) {
+    pressFeedback.hidden();
     const netlink::AbortStatus shownStatus = holdingStarter && !longPressSent
                                                 ? netlink::AbortStatus::NONE : lastAbortStatus;
     const bool red = (millis() / 500) % 2 == 0;
@@ -739,6 +762,7 @@ void loop() {
   const bool releaseNoticeActive = ri.releaseNoticeUntilMs &&
       static_cast<int32_t>(ri.releaseNoticeUntilMs - millis()) > 0;
   if (releaseNoticeActive) {
+    pressFeedback.hidden();
     if (strcmp(drawnReleaseNoticeId, ri.releaseNoticeId) != 0) {
       strlcpy(drawnReleaseNoticeId, ri.releaseNoticeId, sizeof(drawnReleaseNoticeId));
       beep::releaseNotice();
@@ -755,6 +779,41 @@ void loop() {
     releaseNoticeDrawn = false;
     uiMode = UiMode::SPLASH;
     modeStartedMs = millis() - cfg::Timing::SPLASH_MS;
+  }
+
+  if (pressFeedback.active() && haveRole &&
+      ri.role != netlink::RoleInfo::INFO && ri.role != netlink::RoleInfo::RANGE) {
+    static bool drawnRejected = false;
+    static bool drawnOffline = false;
+    const bool rejected = netlink::triggerRejectedSince(pressFeedback.pressUs());
+    int64_t deliveredAtUs = 0;
+    netlink::RoleInfo confirmed;
+    const bool confirmedView =
+        netlink::triggerDeliveredSince(pressFeedback.pressUs(), deliveredAtUs) &&
+        netlink::roleInfoAfter(deliveredAtUs, confirmed) && confirmed.seq == ri.seq;
+    const bool localView = localPreview.active &&
+        localPreview.pressUs >= pressFeedback.pressUs() && ri.seq == localPreview.role.seq;
+    const bool viewReady = rejected ||
+        (roleViewComplete(ri) && (offline || localView || confirmedView));
+    if (!pressFeedback.visible() || rejected != drawnRejected || offline != drawnOffline) {
+      if (display::ready()) {
+        if (rejected) screens::drawTriggerWarning(false, netlink::queued());
+        else screens::drawPressFeedback(pressFeedback.kind(), offline);
+        drawnRejected = rejected;
+        drawnOffline = offline;
+        pressFeedback.shown(millis());
+      }
+    } else if (pressFeedback.canDismiss(millis(), viewReady)) {
+      pressFeedback.clear();
+      uiMode = UiMode::SPLASH;
+      modeStartedMs = millis() - cfg::Timing::SPLASH_MS;
+    }
+    if (pressFeedback.active()) {
+      delay(5);
+      return;
+    }
+  } else if (pressFeedback.active()) {
+    pressFeedback.clear();
   }
 
   if (uiMode == UiMode::SPLASH) {

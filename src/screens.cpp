@@ -487,6 +487,21 @@ void drawTriggerWarning(bool overflow, size_t queued) {
   display::flush();
 }
 
+void drawPressFeedback(PressFeedback::Kind kind, bool offline) {
+  if (!display::ready()) return;
+  GFXcanvas16& c = display::canvas();
+  c.fillScreen(cfg::rgb565(15, 35, 70));
+  c.setTextColor(cfg::Colors::WHITE);
+  c.setFont(&FreeSans24pt7b);
+  const char* text = kind == PressFeedback::Kind::START ? "Start"
+                   : kind == PressFeedback::Kind::STOP ? "Stopp" : "Druck";
+  printCentered(text, 135);
+  c.setFont(&FreeSans9pt7b);
+  printCentered("Taster betaetigt", 175);
+  if (offline) printCentered("Offline - Zeiten folgen", 210);
+  display::flush();
+}
+
 void drawSplash(char letter, const measure::Data& m) {
   if (!display::ready()) return;
 
