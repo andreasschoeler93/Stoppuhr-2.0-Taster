@@ -16,6 +16,7 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.25.8 | 2026-12-08 | 0.47.1 | Betätigungsanzeige mit gelbem Hintergrund und dunkler Schrift hervorheben; allgemeine Rückmeldung als „Signal!“ anzeigen. |
 | v0.25.7 | 2026-12-08 | 0.47.1 | Start-, Bahn- und Zieltaster zeigen eine mindestens einsekündige Betätigungsanzeige; der Wechsel zur Zeitansicht wartet auf vollständige lokale oder bestätigte Daten. |
 | v0.25.6 | 2026-12-08 | 0.47.1 | Die Funktionsvormerkung wird beim Erreichen des vollen 5-s-Ladebalkens ausgelöst, nicht erst beim Loslassen. Falsche kurze Offlinewechsel nach erfolgreichen Pi-Kontakten durch fehlerhafte Zeitstempel vermeiden. |
 | v0.25.5 | 2026-12-08 | 0.47.1 | Bei unzugewiesenen Tastern wechselt ein kurzer Druck die Funktion; 5 s Halten merkt sie vor. Dreifachklick schaltet weiterhin das WLAN um. |

@@ -490,11 +490,11 @@ void drawTriggerWarning(bool overflow, size_t queued) {
 void drawPressFeedback(PressFeedback::Kind kind, bool offline) {
   if (!display::ready()) return;
   GFXcanvas16& c = display::canvas();
-  c.fillScreen(cfg::rgb565(15, 35, 70));
-  c.setTextColor(cfg::Colors::WHITE);
+  c.fillScreen(cfg::rgb565(255, 220, 0));
+  c.setTextColor(cfg::rgb565(20, 20, 20));
   c.setFont(&FreeSans24pt7b);
-  const char* text = kind == PressFeedback::Kind::START ? "Start"
-                   : kind == PressFeedback::Kind::STOP ? "Stopp" : "Druck";
+  const char* text = kind == PressFeedback::Kind::START ? "START!"
+                   : kind == PressFeedback::Kind::STOP ? "STOPP!" : "Signal!";
   printCentered(text, 135);
   c.setFont(&FreeSans9pt7b);
   printCentered("Taster betaetigt", 175);
