@@ -14,9 +14,9 @@ void drawShutdownNotice(uint8_t secondsRemaining, bool blocked, bool red);
 void drawTriggerWarning(bool overflow, size_t queued);
 // Gibt die Hintergrundfarbe zurueck (fuer spaetere Updates der unteren Leiste).
 uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane = 0,
-                    const char* selection = "Start", bool demoMode = false);
+                    const char* selection = "Start");
 void drawFunctionSelection(char letter, const measure::Data& m, const char* function,
-                           uint32_t heldMs, const char* status, bool demoMode);
+                           uint32_t heldMs, const char* status);
 void drawWifiSwitch(char letter, const measure::Data& m, bool badProfile, bool configured);
 void drawReleaseNotice();
 

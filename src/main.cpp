@@ -768,7 +768,7 @@ void loop() {
         char selectedLabel[24];
         manualSetup.selectedFunction(ri, selectedRole, sizeof(selectedRole),
                                      selectedLabel, sizeof(selectedLabel));
-        assignBg = screens::drawAssign(assignLetter, m, pendingLane, selectedLabel, ri.demoMode);
+        assignBg = screens::drawAssign(assignLetter, m, pendingLane, selectedLabel);
         lastAssignDrawMs = millis();
         functionScreenDrawn = false;
       }
@@ -866,7 +866,7 @@ void loop() {
                     : "2 s wechseln / 5 s vormerken";
         if (!functionScreenDrawn || drawNow - lastFunctionDrawMs >= 200 ||
             (changed & measure::CHANGED_BATTERY)) {
-          screens::drawFunctionSelection(assignLetter, m, selectedLabel, heldMs, hint, ri.demoMode);
+          screens::drawFunctionSelection(assignLetter, m, selectedLabel, heldMs, hint);
           functionScreenDrawn = true;
           lastFunctionDrawMs = drawNow;
         }
@@ -875,7 +875,7 @@ void loop() {
                  (changed & (measure::CHANGED_BATTERY | measure::CHANGED_BAR))) {
         uiMode = UiMode::ASSIGN;
         shownPending = pendingLane;
-        assignBg = screens::drawAssign(assignLetter, m, pendingLane, selectedLabel, ri.demoMode);
+        assignBg = screens::drawAssign(assignLetter, m, pendingLane, selectedLabel);
         lastAssignDrawMs = drawNow;
         functionScreenDrawn = false;
       }

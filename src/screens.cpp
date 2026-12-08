@@ -526,7 +526,7 @@ void drawUpdate(uint8_t percent) {
 }
 
 uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane,
-                    const char* selection, bool demoMode) {
+                    const char* selection) {
   if (!display::ready()) return cfg::Colors::PREP_BG;
 
   GFXcanvas16& c = display::canvas();
@@ -548,11 +548,6 @@ uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane,
   const char letterText[] = {letter, '\0'};
   printCentered(letterText, cfg::Layout::ASSIGN_LETTER_BASELINE_Y);
 
-  c.setFont(&FreeSans9pt7b);
-  if (demoMode) {
-    c.setTextColor(cfg::rgb565(255, 190, 60));
-    printCentered("DEMOMODUS", 188);
-  }
   if (pendingLane == 0) {
     c.setTextColor(cfg::Colors::WHITE);
     char selected[40];
@@ -591,7 +586,7 @@ uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane,
 }
 
 void drawFunctionSelection(char letter, const measure::Data& m, const char* function,
-                           uint32_t heldMs, const char* status, bool demoMode) {
+                           uint32_t heldMs, const char* status) {
   if (!display::ready()) return;
   GFXcanvas16& c = display::canvas();
   const bool batteryKnown = isfinite(m.vbat);
@@ -610,8 +605,8 @@ void drawFunctionSelection(char letter, const measure::Data& m, const char* func
   printCentered(letterText, cfg::Layout::ASSIGN_LETTER_BASELINE_Y);
 
   c.setFont(&FreeSans9pt7b);
-  c.setTextColor(demoMode ? cfg::rgb565(255, 190, 60) : cfg::Colors::WHITE);
-  printCentered(demoMode ? "DEMOMODUS" : "FUNKTION ZUWEISEN", 190);
+  c.setTextColor(cfg::Colors::WHITE);
+  printCentered("FUNKTION ZUWEISEN", 190);
   c.setFont(&FreeSans12pt7b);
   c.setTextColor(cfg::Colors::WHITE);
   printCentered(function, 216);
