@@ -312,7 +312,8 @@ void loop() {
   // Zieleinlauf: jeden Druck sofort senden, auch bei schneller Folge (mehrere Schwimmer kurz nacheinander)
   netlink::RoleInfo finishRole;
   const bool haveInputRole = netlink::roleInfo(finishRole);
-  const bool manualConfigMode = !haveInputRole && finishRole.pendingLane == 0;
+  const bool manualConfigMode = finishRole.role == netlink::RoleInfo::NONE &&
+                                finishRole.pendingLane == 0;
   if (manualConfigMode) {
     while (button::pressed(&pressEvent)) {}
     int64_t releasedPressUs = 0;

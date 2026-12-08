@@ -37,7 +37,7 @@
 // Versionsschema: MAJOR.MINOR.PATCH (siehe README)
 #define FW_VERSION_MAJOR 0
 #define FW_VERSION_MINOR 25
-#define FW_VERSION_PATCH 3
+#define FW_VERSION_PATCH 4
 #define FW_STR_(x) #x
 #define FW_STR(x) FW_STR_(x)
 #define FW_VERSION "v" FW_STR(FW_VERSION_MAJOR) "." FW_STR(FW_VERSION_MINOR) "." FW_STR(FW_VERSION_PATCH)
@@ -100,8 +100,8 @@ struct Layout {
   static constexpr int BAT_GAP_WIFI = 8;
   static constexpr int BAT_X = WIFI_LEFT_X - BAT_GAP_WIFI - BAT_W;
   static constexpr int BAT_Y = WIFI_BARS_Y - 2;
-  static constexpr int ASSIGN_PCT_BASELINE_Y = 105;
-  static constexpr int ASSIGN_LETTER_BASELINE_Y = 175;
+  static constexpr int ASSIGN_PCT_BASELINE_Y = 80;
+  static constexpr int ASSIGN_LETTER_BASELINE_Y = 145;
   // Rollenansichten (Start / Bahn)
   static constexpr int ROLE_HEADER_Y = 34;
   static constexpr int ROLE_TIME_BASELINE_Y = 100;

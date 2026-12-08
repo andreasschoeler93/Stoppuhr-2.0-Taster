@@ -548,15 +548,16 @@ uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane,
   const char letterText[] = {letter, '\0'};
   printCentered(letterText, cfg::Layout::ASSIGN_LETTER_BASELINE_Y);
 
+  c.setFont(&FreeSans9pt7b);
   if (pendingLane == 0) {
     c.setTextColor(cfg::Colors::WHITE);
     char selected[40];
     snprintf(selected, sizeof(selected), "Auswahl: %s", selection ? selection : "Start");
-    printCentered(selected, 206);
+    printCentered(selected, 175);
     c.setTextColor(cfg::Colors::GREY);
-    printCentered("2 s: Funktion wechseln", 222);
-    printCentered("5 s: Auswahl vormerken", 238);
-    printCentered("3x kurz: WLAN wechseln", 254);
+    printCentered("2 s: Funktion wechseln", 193);
+    printCentered("5 s: Auswahl vormerken", 209);
+    printCentered("3x kurz: WLAN wechseln", 225);
   }
   if (pendingLane != 0) {
     // Bereitschaft: Tausch wartet auf den ersten Tastendruck vor Ort
@@ -566,9 +567,9 @@ uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane,
     else if (pendingLane == netlink::RoleInfo::PENDING_INFO) snprintf(hint, sizeof(hint), "Bereit: Info");
     else snprintf(hint, sizeof(hint), "Bereit: Bahn %u", pendingLane);
     c.setTextColor(cfg::Colors::WHITE);
-    printCentered(hint, 216);
+    printCentered(hint, 185);
     c.setTextColor(cfg::Colors::GREY);
-    printCentered("Kurz = uebernehmen", 238);
+    printCentered("Kurz = uebernehmen", 207);
   }
 #if VBAT_SCREEN_DEBUG
   char dbg[40];
@@ -606,19 +607,18 @@ void drawFunctionSelection(char letter, const measure::Data& m, const char* func
 
   c.setFont(&FreeSans9pt7b);
   c.setTextColor(cfg::Colors::WHITE);
-  printCentered("FUNKTION ZUWEISEN", 190);
-  c.setFont(&FreeSans12pt7b);
+  printCentered("FUNKTION ZUWEISEN", 170);
   c.setTextColor(cfg::Colors::WHITE);
-  printCentered(function, 216);
+  printCentered(function, 190);
   c.setFont(&FreeSans9pt7b);
   c.setTextColor(cfg::Colors::GREY);
-  printCentered(status, 238);
+  printCentered(status, 208);
   const int barX = cfg::Screen::SAFE + 4;
   const int barW = cfg::Screen::W - 2 * barX;
-  c.drawRect(barX, 248, barW, 8, cfg::Colors::WHITE);
+  c.drawRect(barX, 218, barW, 8, cfg::Colors::WHITE);
   const uint32_t progress = heldMs >= cfg::Timing::FUNCTION_CONFIRM_MS
       ? cfg::Timing::FUNCTION_CONFIRM_MS : heldMs;
-  c.fillRect(barX + 1, 250,
+  c.fillRect(barX + 1, 220,
              (barW - 2) * progress / cfg::Timing::FUNCTION_CONFIRM_MS, 4,
              cfg::Colors::TIME_STOPPED);
   display::renderBottomBar(bg, letter, m);
