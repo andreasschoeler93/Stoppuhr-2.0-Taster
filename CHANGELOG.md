@@ -16,6 +16,7 @@ kann später erstellt worden sein.
 
 | Version | Änderungsdatum | Pi | Änderung |
 |---|---|---|---|
+| v0.25.10 | 2026-12-08 | 0.47.1 | Äußeren Rahmen der Betätigungsanzeige entfernen. |
 | v0.25.9 | 2026-12-08 | 0.47.1 | Betätigungsanzeige grafisch überarbeitet; Bahntaster zeigen vor dem Starter und in der Startphase „START!“ mit passendem Hinweis. Pi-Antwort unterscheidet Startphase und Stopp unabhängig von der eingestellten Stopp-Sperre. |
 | v0.25.8 | 2026-12-08 | 0.47.1 | Betätigungsanzeige mit gelbem Hintergrund und dunkler Schrift hervorheben; allgemeine Rückmeldung als „Signal!“ anzeigen. |
 | v0.25.7 | 2026-12-08 | 0.47.1 | Start-, Bahn- und Zieltaster zeigen eine mindestens einsekündige Betätigungsanzeige; der Wechsel zur Zeitansicht wartet auf vollständige lokale oder bestätigte Daten. |

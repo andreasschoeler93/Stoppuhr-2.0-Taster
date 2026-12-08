@@ -492,8 +492,6 @@ void drawPressFeedback(PressFeedback::Kind kind, bool offline) {
   GFXcanvas16& c = display::canvas();
   c.fillScreen(cfg::rgb565(255, 220, 0));
   const uint16_t ink = cfg::rgb565(20, 20, 20);
-  c.drawRoundRect(15, 25, 210, 230, 15, ink);
-  c.drawRoundRect(18, 28, 204, 224, 13, ink);
   c.fillRoundRect(65, 40, 110, 28, 8, ink);
   c.setTextColor(cfg::Colors::WHITE);
   c.setFont(&FreeSans9pt7b);

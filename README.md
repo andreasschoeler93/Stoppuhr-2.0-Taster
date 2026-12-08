@@ -1,4 +1,4 @@
-# Taster – Firmware (v0.25.9)
+# Taster – Firmware (v0.25.10)
 
 Firmware für den Seeed XIAO ESP32-S3 (PlatformIO, Arduino-Framework). Der Taster misst den Zeitpunkt eines Tastendrucks
 auf die Mikrosekunde, schickt ihn per WLAN an den Pi (Repository `Stoppuhr`) und zeigt je nach Rolle Start, Bahn oder die Zuordnung an.
@@ -14,6 +14,7 @@ Ab v0.25.6 wird die Vormerkung direkt beim Erreichen des vollen 5-Sekunden-Ladeb
 Ab v0.25.7 zeigt der betätigte Start-, Bahn- oder Zieltaster mindestens eine Sekunde „Start“, „Stopp“ oder „Druck“. Die Anzeige bleibt länger, bis eine vollständige lokale oder bestätigte Ansicht vorliegt; im Offlinebetrieb läuft die lokale Zeitmessung weiter. Ein Druckhinweis bestätigt lediglich die Betätigung, nicht die Wertung. Sicherheits- und Fehlermeldungen haben Vorrang.
 Ab v0.25.8 erscheint diese Rückmeldung auffällig gelb mit dunkler Schrift; statt „Druck“ steht dort „Signal!“.
 Ab v0.25.9 zeigt der Bahntaster vor dem Starter „START!“ mit einem Hinweis auf den noch nicht gestarteten Lauf. Auch in der Startphase erscheint „START!“; bis zur Pi-Antwort ist die Wertung als offen gekennzeichnet. Die Pi-Antwort unterscheidet Startphase und Stopp anhand der tatsächlich eingestellten Sperre. Ein Bahntaster zeigt erst nach einem bestätigenden Statusabruf wieder die Zeitansicht.
+Ab v0.25.10 erscheint die Betätigungsanzeige ohne äußeren Rahmen.
 
 Versionsverlauf: [CHANGELOG.md](CHANGELOG.md).
 
