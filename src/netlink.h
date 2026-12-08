@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include "press_feedback.h"
 
 // WLAN-Schnittstelle zum Pi (POST /api/triggers). Senden laeuft in einem
 // eigenen Task, loop() blockiert nie.
@@ -21,6 +22,8 @@ enum class ManualAssignmentStatus : uint8_t { IDLE, PENDING, SUCCEEDED, FAILED }
 ManualAssignmentStatus manualAssignmentStatus();
 bool triggerDeliveredSince(int64_t pressUs, int64_t& deliveredAtUs);
 bool triggerRejectedSince(int64_t pressUs);
+using LanePressResult = PressFeedback::LaneResult;
+LanePressResult lanePressResult(int64_t pressUs);
 // Wechselt zwischen den konfigurierten WLAN-Profilen, nur fuer unzugewiesene Taster.
 bool toggleWifiProfile(bool& nowBadProfile);
 enum class AbortStatus : uint8_t { NONE, PENDING, CONFIRMED, FAILED };

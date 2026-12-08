@@ -491,14 +491,34 @@ void drawPressFeedback(PressFeedback::Kind kind, bool offline) {
   if (!display::ready()) return;
   GFXcanvas16& c = display::canvas();
   c.fillScreen(cfg::rgb565(255, 220, 0));
-  c.setTextColor(cfg::rgb565(20, 20, 20));
-  c.setFont(&FreeSans24pt7b);
-  const char* text = kind == PressFeedback::Kind::START ? "START!"
-                   : kind == PressFeedback::Kind::STOP ? "STOPP!" : "Signal!";
-  printCentered(text, 135);
+  const uint16_t ink = cfg::rgb565(20, 20, 20);
+  c.drawRoundRect(15, 25, 210, 230, 15, ink);
+  c.drawRoundRect(18, 28, 204, 224, 13, ink);
+  c.fillRoundRect(65, 40, 110, 28, 8, ink);
+  c.setTextColor(cfg::Colors::WHITE);
   c.setFont(&FreeSans9pt7b);
-  printCentered("Taster betaetigt", 175);
-  if (offline) printCentered("Offline - Zeiten folgen", 210);
+  printCentered("TASTER", 60);
+  c.setTextColor(ink);
+  c.setFont(&FreeSans24pt7b);
+  const bool start = kind == PressFeedback::Kind::START ||
+      kind == PressFeedback::Kind::START_PENDING || kind == PressFeedback::Kind::START_WAITING ||
+      kind == PressFeedback::Kind::START_PHASE;
+  const bool stop = kind == PressFeedback::Kind::STOP || kind == PressFeedback::Kind::STOP_PENDING;
+  printCentered(start ? "START!" : stop ? "STOPP!" : "Signal!", 130);
+  c.drawFastHLine(46, 147, 148, ink);
+  c.setFont(&FreeSans9pt7b);
+  if (kind == PressFeedback::Kind::START_WAITING) {
+    printCentered("Lauf noch nicht", 176);
+    printCentered("gestartet", 198);
+  } else if (kind == PressFeedback::Kind::START_PHASE) {
+    printCentered("Startphase", 176);
+    printCentered("Kein Stopp", 198);
+  } else {
+    printCentered("Taster betaetigt", 176);
+    if (kind == PressFeedback::Kind::START_PENDING || kind == PressFeedback::Kind::STOP_PENDING)
+      printCentered("Wertung offen", 198);
+  }
+  if (offline) printCentered("Offline - Zeiten folgen", 230);
   display::flush();
 }
 

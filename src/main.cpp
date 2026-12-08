@@ -234,8 +234,11 @@ void beginOnlineFeedback(const netlink::RoleInfo& role, int64_t pressUs) {
   const netlink::RoleInfo& before =
       localPreview.active && localPreview.baseSeq == role.seq ? localPreview.role : role;
   const bool wasRunning = before.state == netlink::RoleInfo::RUNNING;
+  const bool wasReady = before.state == netlink::RoleInfo::READY;
   const bool changed = recordLocalPress(role, pressUs);
-  const PressFeedback::Kind kind = !changed ? PressFeedback::Kind::PRESS
+  const PressFeedback::Kind kind = role.role == netlink::RoleInfo::LANE
+      ? PressFeedback::laneOnlineKind(wasReady, wasRunning, changed)
+      : !changed ? PressFeedback::Kind::PRESS
       : role.role == netlink::RoleInfo::STARTER && !wasRunning
           ? PressFeedback::Kind::START : PressFeedback::Kind::STOP;
   pressFeedback.begin(kind, pressUs);
@@ -786,6 +789,21 @@ void loop() {
     static bool drawnRejected = false;
     static bool drawnOffline = false;
     const bool rejected = netlink::triggerRejectedSince(pressFeedback.pressUs());
+    if (!rejected && !offline && ri.role == netlink::RoleInfo::LANE) {
+      switch (netlink::lanePressResult(pressFeedback.pressUs())) {
+        case netlink::LanePressResult::START_WAITING:
+          pressFeedback.updateKind(PressFeedback::Kind::START_WAITING);
+          break;
+        case netlink::LanePressResult::START_PHASE:
+          pressFeedback.updateKind(PressFeedback::Kind::START_PHASE);
+          break;
+        case netlink::LanePressResult::STOP:
+          pressFeedback.updateKind(PressFeedback::Kind::STOP);
+          break;
+        case netlink::LanePressResult::UNKNOWN:
+          break;
+      }
+    }
     int64_t deliveredAtUs = 0;
     netlink::RoleInfo confirmed;
     const bool confirmedView =
@@ -793,8 +811,8 @@ void loop() {
         netlink::roleInfoAfter(deliveredAtUs, confirmed) && confirmed.seq == ri.seq;
     const bool localView = localPreview.active &&
         localPreview.pressUs >= pressFeedback.pressUs() && ri.seq == localPreview.role.seq;
-    const bool viewReady = rejected ||
-        (roleViewComplete(ri) && (offline || localView || confirmedView));
+    const bool viewReady = rejected || (roleViewComplete(ri) &&
+        (offline || confirmedView || (localView && ri.role != netlink::RoleInfo::LANE)));
     if (!pressFeedback.visible() || rejected != drawnRejected || offline != drawnOffline) {
       if (display::ready()) {
         if (rejected) screens::drawTriggerWarning(false, netlink::queued());

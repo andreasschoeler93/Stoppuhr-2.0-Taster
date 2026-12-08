@@ -44,6 +44,8 @@ bool rejectionSeen = false;
 int64_t lastDeliveredPressUs = 0;
 int64_t lastDeliveredAtUs = 0;
 int64_t lastRejectedPressUs = 0;
+int64_t lastLaneResultPressUs = 0;
+LanePressResult lastLaneResult = LanePressResult::UNKNOWN;
 uint32_t counter = 0;
 uint32_t bootId = 0;
 int64_t abortPressUs = 0;
@@ -361,7 +363,10 @@ int64_t epochMsFor(int64_t pressUs) {
 }
 
 // Rueckgabe: HTTP-Status oder <=0 bei Netzwerkfehler/Timeout.
-int postTrigger(const Event& e, int64_t ts) {
+const char* jsonValue(const String& s, const char* key);
+bool jsonSimpleString(const String& s, const char* key, char* out, size_t size);
+
+int postTrigger(const Event& e, int64_t ts, LanePressResult& result) {
   String url = baseUrl() + "/api/triggers";
   String triggerId = String(bootId, HEX) + ":" + String((unsigned long long)e.pressUs);
   const char* mode = e.demoMode ? "demo" : "official";
@@ -377,6 +382,15 @@ int postTrigger(const Event& e, int64_t ts) {
   http.addHeader("Content-Type", "application/json");
   if (creds.key[0]) http.addHeader("X-Api-Key", creds.key);
   int code = http.POST(body);
+  if (code == 200) {
+    const String response = http.getString();
+    char reason[48];
+    if (jsonSimpleString(response, "reason", reason, sizeof(reason))) {
+      result = PressFeedback::laneReceipt(reason, false);
+    } else if (!jsonValue(response, "reason")) {
+      result = PressFeedback::laneReceipt(nullptr, jsonValue(response, "press") != nullptr);
+    }
+  }
   http.end();
   forgetIp(code);
   return code;
@@ -1085,12 +1099,17 @@ DeliveryResult deliver(const Event& e) {
   if (!e.abortRun && ts == 0) return DeliveryResult::RETRY;
   uint32_t backoff = cfg::Net::RETRY_BACKOFF_MS;
   for (int attempt = 1; attempt <= cfg::Net::RETRY_COUNT; attempt++) {
-    int code = e.abortRun ? postAbortRun(e) : postTrigger(e, ts);
+    LanePressResult laneResult = LanePressResult::UNKNOWN;
+    int code = e.abortRun ? postAbortRun(e) : postTrigger(e, ts, laneResult);
     if (code == 200) {
       portENTER_CRITICAL(&qMux);
       if (e.pressUs >= lastDeliveredPressUs) {
         lastDeliveredPressUs = e.pressUs;
         lastDeliveredAtUs = esp_timer_get_time();
+      }
+      if (!e.abortRun && e.pressUs >= lastLaneResultPressUs) {
+        lastLaneResultPressUs = e.pressUs;
+        lastLaneResult = laneResult;
       }
       portEXIT_CRITICAL(&qMux);
       if (e.abortRun) {
@@ -1789,6 +1808,14 @@ bool triggerRejectedSince(int64_t pressUs) {
   const bool rejected = lastRejectedPressUs >= pressUs;
   portEXIT_CRITICAL(&qMux);
   return rejected;
+}
+
+LanePressResult lanePressResult(int64_t pressUs) {
+  portENTER_CRITICAL(&qMux);
+  const LanePressResult result = lastLaneResultPressUs == pressUs
+      ? lastLaneResult : LanePressResult::UNKNOWN;
+  portEXIT_CRITICAL(&qMux);
+  return result;
 }
 
 bool serverOnline() {
