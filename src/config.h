@@ -37,7 +37,7 @@
 // Versionsschema: MAJOR.MINOR.PATCH (siehe README)
 #define FW_VERSION_MAJOR 0
 #define FW_VERSION_MINOR 25
-#define FW_VERSION_PATCH 4
+#define FW_VERSION_PATCH 5
 #define FW_STR_(x) #x
 #define FW_STR(x) FW_STR_(x)
 #define FW_VERSION "v" FW_STR(FW_VERSION_MAJOR) "." FW_STR(FW_VERSION_MINOR) "." FW_STR(FW_VERSION_PATCH)
@@ -120,7 +120,7 @@ struct Layout {
 
 struct Timing {
   static constexpr uint32_t DEBOUNCE_MS = 40;
-  static constexpr uint32_t FUNCTION_SELECT_MS = 2000;
+  static constexpr uint32_t FUNCTION_SHORT_PRESS_MAX_MS = 2000;
   static constexpr uint32_t FUNCTION_CONFIRM_MS = 5000;
   static constexpr uint32_t WIFI_TRIPLE_CLICK_WINDOW_MS = 800;
   static constexpr uint32_t RELEASE_NOTICE_MS = 10000;

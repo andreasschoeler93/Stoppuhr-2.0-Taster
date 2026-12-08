@@ -555,7 +555,7 @@ uint16_t drawAssign(char letter, const measure::Data& m, uint8_t pendingLane,
     snprintf(selected, sizeof(selected), "Auswahl: %s", selection ? selection : "Start");
     printCentered(selected, 175);
     c.setTextColor(cfg::Colors::GREY);
-    printCentered("2 s: Funktion wechseln", 193);
+    printCentered("Kurz: Funktion wechseln", 193);
     printCentered("5 s: Auswahl vormerken", 209);
     printCentered("3x kurz: WLAN wechseln", 225);
   }

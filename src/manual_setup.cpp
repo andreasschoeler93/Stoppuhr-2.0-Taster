@@ -59,12 +59,8 @@ void Controller::handleRelease(int64_t pressUs, int64_t releaseUs,
     beep::click();
     return;
   }
-  if (heldMs >= cfg::Timing::FUNCTION_SELECT_MS) {
+  if (heldMs >= cfg::Timing::FUNCTION_SHORT_PRESS_MAX_MS) {
     shortClickCount_ = 0;
-    const uint8_t count = functionCount(role);
-    if (count) functionIndex_ = (functionIndex_ + 1) % count;
-    selectionActive_ = true;
-    beep::click();
     return;
   }
 
@@ -72,19 +68,24 @@ void Controller::handleRelease(int64_t pressUs, int64_t releaseUs,
   if (!shortClickCount_ || releaseUs - firstShortClickUs_ > windowUs) {
     shortClickCount_ = 1;
     firstShortClickUs_ = releaseUs;
-    return;
+  } else {
+    shortClickCount_++;
   }
-  shortClickCount_++;
+
+  const uint8_t count = functionCount(role);
+  if (count) functionIndex_ = (functionIndex_ + 1) % count;
+  selectionActive_ = true;
+
   if (shortClickCount_ == 3) {
     wifiFeedbackConfigured_ = netlink::toggleWifiProfile(wifiFeedbackBadProfile_);
     wifiFeedbackUntilMs_ = millis() + 2000;
     shortClickCount_ = 0;
     selectionActive_ = false;
     wifiFeedbackDrawn_ = false;
-    if (wifiFeedbackConfigured_) beep::click();
     device_log::addf("manual WiFi profile switch %s",
                      wifiFeedbackConfigured_ ? (wifiFeedbackBadProfile_ ? "Bad" : "Koffer") : "unavailable");
   }
+  beep::click();
 }
 
 void Controller::expireClicks(int64_t nowUs) {

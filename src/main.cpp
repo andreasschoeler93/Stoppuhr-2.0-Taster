@@ -864,7 +864,7 @@ void loop() {
                 ? "Vorgemerkt - kurz druecken"
                 : status == netlink::ManualAssignmentStatus::FAILED
                     ? "Fehler - erneut 5 s halten"
-                    : "2 s wechseln / 5 s vormerken";
+                    : "Kurz wechseln / 5 s vormerken";
         if (!functionScreenDrawn || drawNow - lastFunctionDrawMs >= 200 ||
             (changed & measure::CHANGED_BATTERY)) {
           screens::drawFunctionSelection(assignLetter, m, selectedLabel, heldMs, hint);
